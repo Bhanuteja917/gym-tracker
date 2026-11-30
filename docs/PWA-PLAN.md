@@ -33,8 +33,8 @@ has been removed from the repo (its data was imported first).
   every query is scoped to the signed-in user.
 - Weights are stored as entered with their unit; convert only for display
   (same rule as the Expo app).
-- Sign-up is open to anyone. For a personal
-  deployment you can restrict it with `ALLOWED_EMAILS` (see §4).
+- Sign-up is open to anyone. Past the user cap (default 100) new accounts are
+  waitlisted until an admin lets them in (see §4).
 
 ## 2. Architecture
 
@@ -101,8 +101,14 @@ exercise_set          (id, workout_exercise_id → workout_exercise CASCADE,
   the sign-in page calls `signIn.email()` or `signIn.passkey()`, sign out calls `signOut()`.
 - Passkeys are added from Settings by a signed-in user, so they never create
   accounts. The relying party is `BETTER_AUTH_URL`'s domain.
-- Optional `ALLOWED_EMAILS` (comma-separated): a `databaseHooks.user.create`
-  hook refuses sign-up for anyone else. Recommended for a personal deployment.
+- Waitlist (`src/server/access.ts`): a `databaseHooks.user.create` hook gives a
+  new account `status = 'active'` while active accounts are under the cap
+  (`app_config.userCap`, else `USER_CAP`, else 100), otherwise `'waitlisted'`.
+  Sync routes and Server Actions refuse waitlisted accounts (403
+  `{error: 'waitlisted', position}`), and the app shows their place in line.
+  `ADMIN_EMAILS` are always active and use `/api/admin/waitlist` (Settings →
+  Waitlist) to let people in or change the cap. The cap is soft: two sign-ups at
+  the same moment at the edge can both get in.
 - Secrets only in env vars, never `NEXT_PUBLIC_*`.
 
 ## 5. PWA
@@ -153,7 +159,7 @@ Bottom tab bar: **Workout · History · Exercises · Settings**.
 - Vercel project with **Root Directory = `web`**. `postinstall` runs
   `prisma generate`; `vercel-build` runs `prisma migrate deploy`, then `next build`.
 - Env vars in Vercel: `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, `BETTER_AUTH_SECRET`,
-  `BETTER_AUTH_URL`, `ALLOWED_EMAILS`.
+  `BETTER_AUTH_URL`, `ADMIN_EMAILS` (and optionally `USER_CAP`).
 - Step-by-step provider setup in `web/README.md`.
 
 ## Status
@@ -166,8 +172,8 @@ log/edit sets, finish, history, exercise progress). Deployed on Vercel.
 ## 9. Toward multiple users
 
 Already in place: user-owned rows, per-user uniqueness, user-scoped domain
-functions, open sign-up behind an allow-list switch. Later: drop
-`ALLOWED_EMAILS`, add account deletion and data export, rate limits on actions,
+functions, open sign-up with a user cap and an admin-run waitlist. Later: email
+verification and password reset, account deletion and data export, rate limits on actions,
 `user_id` on child tables if row-level security is ever wanted.
 
 ## Risks and decisions

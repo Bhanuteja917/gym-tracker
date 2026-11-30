@@ -10,7 +10,7 @@ const TABS = [
   { href: '/plan', label: 'Plan', icon: CalendarDays, match: (p: string) => p.startsWith('/plan') },
   { href: '/history', label: 'History', icon: History, match: (p: string) => p === '/history' },
   { href: '/exercises', label: 'Exercises', icon: ListChecks, match: (p: string) => p.startsWith('/exercise') },
-  { href: '/settings', label: 'Settings', icon: Settings, match: (p: string) => p === '/settings' },
+  { href: '/settings', label: 'Settings', icon: Settings, match: (p: string) => p === '/settings' || p === '/admin' },
 ];
 
 /** The tab bar; until the URL is known (prerendered shell) no tab is highlighted. */

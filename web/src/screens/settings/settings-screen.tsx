@@ -2,6 +2,7 @@
 
 import { useLocal } from '@/local/provider';
 
+import { AdminLink } from './admin-link';
 import { AttendanceSetting } from './attendance-setting';
 import { ExerciseLibrary } from './exercise-library';
 import { InstallHelp } from './install-help';
@@ -17,6 +18,8 @@ export function SettingsScreen() {
     <>
       <PageHeader title="Settings" />
       <div className="space-y-6">
+        <AdminLink />
+
         <Section id="sync" title="Sync">
           <SyncPanel />
         </Section>

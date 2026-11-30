@@ -80,17 +80,24 @@ works only there (`localhost` works for local testing).
 
 **Email/password:** passwords need at least 10 characters. No email service is
 configured, so there's no email verification or "forgot password" link yet. If
-you lose your password, sign in with a passkey, or reset it from a database console. Keep
-`ALLOWED_EMAILS` set in production: it limits sign-up by any method to the
-listed addresses. Sign-in attempts are rate-limited (stored in the database).
+you lose your password, sign in with a passkey, or reset it from a database console.
+Sign-in attempts are rate-limited (stored in the database).
+
+**Waitlist:** anyone can sign up. The first accounts, up to the user cap (100 by
+default, or `USER_CAP`), are let in straight away; later ones are waitlisted and
+see their place in line until an admin lets them in. Admins (`ADMIN_EMAILS`) are
+always let in and manage the waitlist from Settings → Waitlist: let people in one
+at a time or ten at a time, or change the cap (raising it lets in the people who
+waited longest). Waitlisted accounts can't sync, so they store nothing.
 
 **Demo account:** `npm run demo:reset` creates an account to share with others,
 with ten weeks of Upper/Lower workouts, a weekly plan and attendance, in the
 database `DATABASE_URL` points at. It prints the email (`demo@example.com`, or
 `DEMO_EMAIL`) and password. Run it again to wipe what visitors logged; pass
 `DEMO_PASSWORD='…'` to keep the password you shared, otherwise a new one is
-generated. Each reset signs out every device using the account. It works with
-`ALLOWED_EMAILS` set: the account is written directly, not signed up.
+generated. Each reset signs out every device using the account. The account is
+written directly, not signed up, so it's always active and doesn't count against
+the waitlist order.
 
 Checks (run before committing):
 
@@ -136,7 +143,8 @@ copy the new auth fields into `schema.prisma` by hand (don't point the CLI at
    | `DATABASE_URL_UNPOOLED` | Neon direct connection string |
    | `BETTER_AUTH_SECRET` | a new `openssl rand -base64 32` (not your local one) |
    | `BETTER_AUTH_URL` | `https://<your-domain>` |
-   | `ALLOWED_EMAILS` | your email(s), comma-separated, so no one else can sign up |
+   | `ADMIN_EMAILS` | your email(s), comma-separated: admins manage the waitlist |
+   | `USER_CAP` | optional: accounts let in before the waitlist starts (default 100) |
 
 4. Deploy. The `vercel-build` script (`scripts/vercel-build.mjs`) runs
    `prisma migrate deploy` before `next build`, so the schema is migrated on

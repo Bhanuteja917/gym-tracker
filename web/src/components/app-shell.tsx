@@ -1,12 +1,15 @@
 'use client';
 
-import { CloudOff, RefreshCw } from 'lucide-react';
-import { useEffect } from 'react';
+import { CloudOff, Hourglass, LogOut, RefreshCw } from 'lucide-react';
+import { useEffect, useState } from 'react';
 
 import { ListSkeleton } from '@/components/list-skeleton';
 import { SyncStatus } from '@/components/sync-status';
 import { TabBar } from '@/components/tab-bar';
+import { Logo } from '@/components/logo';
 import { Button } from '@/components/ui/button';
+import { Spinner } from '@/components/ui/spinner';
+import { authClient } from '@/lib/auth-client';
 import { LocalDataProvider, useBoot } from '@/local/provider';
 import { useLocation } from '@/local/router';
 import { ExerciseScreen } from '@/screens/exercise-screen';
@@ -17,6 +20,7 @@ import { PlanDayScreen } from '@/screens/plan-day-screen';
 import { PlanScreen } from '@/screens/plan-screen';
 import { PlanTemplateScreen } from '@/screens/plan-template-screen';
 import { SettingsScreen } from '@/screens/settings/settings-screen';
+import { AdminScreen } from '@/screens/admin-screen';
 import { WorkoutScreen } from '@/screens/workout-screen';
 
 const TITLES: Record<string, string> = {
@@ -29,6 +33,7 @@ const TITLES: Record<string, string> = {
   '/plan/day': 'Plan',
   '/plan/template': 'Template',
   '/settings': 'Settings',
+  '/admin': 'Waitlist',
 };
 
 /** The signed-in app: screens chosen from the URL, data from the on-device database. */
@@ -60,6 +65,8 @@ function Shell() {
         onRetry={retry}
       />
     );
+  } else if (state.status === 'waitlisted') {
+    return <Waitlisted position={state.position} onRetry={retry} />;
   } else if (state.status === 'error') {
     content = <Notice title="Couldn’t load your data" text="The server didn’t respond. Try again in a moment." onRetry={retry} />;
   } else {
@@ -104,6 +111,8 @@ function Screen({ pathname, params }: { pathname: string; params: URLSearchParam
       return <PlanTemplateScreen key={id} id={id} />;
     case '/settings':
       return <SettingsScreen />;
+    case '/admin':
+      return <AdminScreen />;
     default:
       return <Notice title="Page not found" text="This page doesn’t exist." />;
   }
@@ -121,5 +130,44 @@ function Notice({ title, text, onRetry }: { title: string; text: string; onRetry
         </Button>
       )}
     </div>
+  );
+}
+
+/** Signed up after the cap was reached: no app yet, just their place in line. */
+function Waitlisted({ position, onRetry }: { position: number | null; onRetry: () => void }) {
+  const [signingOut, setSigningOut] = useState(false);
+
+  async function signOut() {
+    setSigningOut(true);
+    await authClient.signOut().catch(() => undefined);
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    window.location.assign('/sign-in');
+  }
+
+  return (
+    <main className="mx-auto flex w-full max-w-sm flex-1 flex-col items-center justify-center gap-5 px-6 pt-[env(safe-area-inset-top)] pb-[calc(env(safe-area-inset-bottom)+2rem)] text-center">
+      <Logo className="size-14" />
+      <div className="bg-card flex size-14 items-center justify-center rounded-full border">
+        <Hourglass className="text-primary size-6" />
+      </div>
+      <div className="space-y-2">
+        <h1 className="text-3xl font-bold tracking-tight">You’re on the waitlist</h1>
+        {position !== null && (
+          <p className="font-heading text-primary text-5xl font-bold tabular-nums">#{position}</p>
+        )}
+        <p className="text-muted-foreground text-sm">
+          SetStack is letting people in a few at a time. Your account is saved; once you’re let in, sign in and start
+          logging.
+        </p>
+      </div>
+      <div className="flex w-full flex-col gap-2">
+        <Button size="lg" className="font-heading h-12 rounded-[14px] text-base font-bold" onClick={onRetry}>
+          <RefreshCw /> Check again
+        </Button>
+        <Button variant="ghost" onClick={() => void signOut()} disabled={signingOut}>
+          {signingOut ? <Spinner /> : <LogOut />} Sign out
+        </Button>
+      </div>
+    </main>
   );
 }
