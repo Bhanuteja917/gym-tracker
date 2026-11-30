@@ -180,7 +180,7 @@ export function SetForm({
 
       <div className="flex gap-2">
         {extraActions}
-        <Button type="submit" size="lg" className="h-11 flex-1" disabled={pending}>
+        <Button type="submit" size="lg" className="font-heading h-12 flex-1 rounded-[14px] text-base font-bold" disabled={pending}>
           {pending && <Spinner />}
           {submitLabel}
         </Button>
