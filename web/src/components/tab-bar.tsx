@@ -30,7 +30,7 @@ export function TabBar({ pathname }: { pathname: string | null }) {
                 aria-current={active ? 'page' : undefined}
                 className={cn(
                   'flex h-14 flex-col items-center justify-center gap-0.5 text-[11px] font-medium select-none',
-                  active ? 'text-foreground' : 'text-muted-foreground',
+                  active ? 'text-primary font-semibold' : 'text-muted-foreground',
                 )}
               >
                 <Icon className="size-6" strokeWidth={active ? 2.25 : 1.75} />

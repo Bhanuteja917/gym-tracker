@@ -16,6 +16,7 @@ import { useLocal } from '@/local/provider';
 import type { ExerciseSession, SetRow, WorkoutExerciseRow } from '@/local/queries';
 import { AppLink } from '@/local/router';
 import { formatTarget, type PlanItem } from '@/lib/plan';
+import { cn } from '@/lib/utils';
 import { suggestNextSet } from '@/lib/suggest';
 import { formatSeconds, formatSet, type WeightUnit } from '@/lib/units';
 
@@ -75,10 +76,10 @@ export function ExerciseCard({
   }
 
   return (
-    <section className="bg-card rounded-xl border" aria-busy={removing}>
+    <section className={cn('bg-card rounded-[20px] border', editable && 'border-primary/50')} aria-busy={removing}>
       <div className="flex items-start justify-between gap-2 p-4 pb-2">
         <div className="min-w-0">
-          <h2 className="flex items-baseline gap-2 font-semibold">
+          <h2 className="flex items-baseline gap-2 text-lg font-bold">
             {order !== undefined && (
               <span
                 className="bg-muted text-muted-foreground inline-flex size-5 shrink-0 items-center justify-center self-center rounded-full text-xs tabular-nums"
@@ -134,7 +135,9 @@ export function ExerciseCard({
                   onClick={() => setEditing(set)}
                   className="active:bg-accent flex w-full items-center gap-3 px-4 py-2.5 text-left"
                 >
-                  <span className="text-muted-foreground w-5 text-sm tabular-nums">{i + 1}</span>
+                  <span className="bg-primary text-primary-foreground inline-flex size-6 items-center justify-center rounded-lg text-xs font-bold tabular-nums">
+                    {i + 1}
+                  </span>
                   <span className="flex-1 font-medium tabular-nums">{formatSet(set)}</span>
                   {set.notes && <span className="text-muted-foreground max-w-24 truncate text-xs">{set.notes}</span>}
                 </button>
