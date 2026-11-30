@@ -78,9 +78,12 @@ that.
 Face ID or Touch ID. A passkey belongs to `BETTER_AUTH_URL`'s domain, so it
 works only there (`localhost` works for local testing).
 
-**Email/password:** passwords need at least 10 characters. No email service is
-configured, so there's no email verification or "forgot password" link yet. If
-you lose your password, sign in with a passkey, or reset it from a database console.
+**Email/password:** passwords need at least 10 characters. With `RESEND_API_KEY`
+and `EMAIL_FROM` set (a sender on a domain verified in Resend), new accounts must
+confirm their email before they can sign in, "Forgot password?" emails a reset
+link (`/reset-password`), and people let in from the waitlist get a "You're in"
+email. Without a key none of this is sent and sign-up works without confirming.
+Accounts made before email existed count as confirmed.
 Sign-in attempts are rate-limited (stored in the database).
 
 **Waitlist:** anyone can sign up. The first accounts, up to the user cap (100 by
@@ -145,6 +148,8 @@ copy the new auth fields into `schema.prisma` by hand (don't point the CLI at
    | `BETTER_AUTH_URL` | `https://<your-domain>` |
    | `ADMIN_EMAILS` | your email(s), comma-separated: admins manage the waitlist |
    | `USER_CAP` | optional: accounts let in before the waitlist starts (default 100) |
+   | `RESEND_API_KEY` | optional: turns on email (confirm email, password reset, "You're in") |
+   | `EMAIL_FROM` | sender for those emails, on a domain verified in Resend |
 
 4. Deploy. The `vercel-build` script (`scripts/vercel-build.mjs`) runs
    `prisma migrate deploy` before `next build`, so the schema is migrated on
