@@ -5,6 +5,7 @@ import { PageHeader } from '@/components/page-header';
 import { WorkoutEditor } from '@/components/workout/workout-editor';
 import { useLocalQuery } from '@/local/provider';
 import { getLastPerformances, getSettings, getWorkoutDetail, listExercises } from '@/local/queries';
+import { formatItemTarget } from '@/lib/plan-doc';
 import { AppLink } from '@/local/router';
 import { weekdayOf } from '@/lib/plan';
 
@@ -13,6 +14,16 @@ export function WorkoutScreen({ id }: { id: string }) {
   const exerciseIds = workout?.exercises.map((e) => e.exercise.id) ?? [];
   const lastTime = useLocalQuery((db) => getLastPerformances(db, exerciseIds, id), [id, exerciseIds.join()]);
   const settings = useLocalQuery(getSettings, []);
+  // The plan day this workout followed, when it was started from the plan.
+  const planId = workout?.planId ?? null;
+  const planDay = useLocalQuery(
+    async (db) => {
+      if (!planId) return null;
+      const plan = await db.plans.get(planId);
+      return { plan, day: plan?.days.find((d) => d.id === workout?.planDayId) ?? null };
+    },
+    [planId, workout?.planDayId],
+  );
   const exercises = useLocalQuery(listExercises, []);
 
   if (workout === null) {
@@ -28,10 +39,14 @@ export function WorkoutScreen({ id }: { id: string }) {
       </>
     );
   }
-  if (!workout || !lastTime || !settings || !exercises) return <ListSkeleton rows={2} className="mt-16 h-48" />;
+  if (!workout || !lastTime || !settings || !exercises || planDay === undefined) return <ListSkeleton rows={2} className="mt-16 h-48" />;
   // Targets from the plan for the day this workout was started on.
+  // Targets from the plan day it followed, else the plan's day for the weekday it was started on.
   const weekday = weekdayOf(workout.startedAt);
-  const day = settings.weeklyPlan[weekday];
+  const followed = planDay?.day ?? null;
+  const day = followed
+    ? { title: followed.title, items: followed.items.map((i) => ({ exerciseId: i.exerciseId, sets: i.sets, reps: formatItemTarget(i) })) }
+    : settings.weeklyPlan[weekday];
   const targets = Object.fromEntries(day.items.map((i) => [i.exerciseId, i]));
   return (
     <WorkoutEditor

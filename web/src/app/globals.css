@@ -1,13 +1,14 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
-/* One dark theme (Chalk & Iron): every `dark:` style always applies. */
+/* One light theme (Daylight). The `dark:` variant stays defined for shadcn components, but nothing sets .dark. */
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
-  --font-sans: "Barlow", -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, sans-serif;
-  /* Condensed, like gym signage: readable from the bench. */
-  --font-heading: "Big Shoulders Variable", "Barlow", system-ui, sans-serif;
+  --font-sans: "Archivo Variable", -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, sans-serif;
+  /* The same family, narrowed (font-stretch) for big titles. */
+  --font-heading: "Archivo Variable", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -26,8 +27,16 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --color-chalk: var(--chalk);
-  --color-chalk-foreground: var(--chalk-foreground);
+  --color-ink: var(--ink);
+  --color-ink-foreground: var(--ink-foreground);
+  --color-ink-muted: var(--ink-muted);
+  /* Kept for components written against the previous theme: chalk = the "done" fill. */
+  --color-chalk: var(--ink);
+  --color-chalk-foreground: var(--ink-foreground);
+  --color-primary-soft: var(--primary-soft);
+  --color-behind: var(--behind);
+  --color-behind-soft: var(--behind-soft);
+  --color-behind-text: var(--behind-text);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
@@ -40,35 +49,41 @@
 }
 
 :root {
-  /* Chalk & Iron: near-black iron, chalk-white text, one safety-orange accent. */
-  color-scheme: dark;
-  --radius: 0.875rem;
-  --background: #101010;
-  --foreground: #f1efe8;
-  --card: #1b1b1a;
-  --card-foreground: #f1efe8;
-  --popover: #1b1b1a;
-  --popover-foreground: #f1efe8;
-  --primary: #ff6b2c;
-  --primary-foreground: #101010;
-  --secondary: #2a2a28;
-  --secondary-foreground: #f1efe8;
-  --muted: #232321;
-  --muted-foreground: #a3a19a;
-  --accent: #2a2a28;
-  --accent-foreground: #f1efe8;
-  --destructive: #ff8a7a;
-  --border: #2c2c2a;
-  --input: #3a3a38;
-  --ring: #ff6b2c;
-  /* Chalk: the done/filled state, distinct from the orange "now". */
-  --chalk: #f1efe8;
-  --chalk-foreground: #101010;
-  --chart-1: #ff6b2c;
-  --chart-2: #5cb8f3;
-  --chart-3: #f3c95c;
-  --chart-4: #b79cf5;
-  --chart-5: #7fe3b5;
+  /* Daylight: warm off-white ground, white cards, ink text, one cobalt accent.
+     Orange (--behind) marks a goal that's behind pace; it differs from cobalt in lightness too. */
+  color-scheme: light;
+  --radius: 1rem;
+  --background: #f4f2ed;
+  --foreground: #16161a;
+  --card: #ffffff;
+  --card-foreground: #16161a;
+  --popover: #ffffff;
+  --popover-foreground: #16161a;
+  --primary: #2b50e8;
+  --primary-foreground: #ffffff;
+  --secondary: #e7e4dc;
+  --secondary-foreground: #16161a;
+  --muted: #eeebe4;
+  --muted-foreground: #5f5d57;
+  --accent: #eeebe4;
+  --accent-foreground: #16161a;
+  --destructive: #b42318;
+  --border: #e2dfd7;
+  --input: #c9c6bd;
+  --ring: #2b50e8;
+  /* Ink: the dark surface (today's card) and the "done" state. */
+  --ink: #16161a;
+  --ink-foreground: #ffffff;
+  --ink-muted: #b9b7b0;
+  --primary-soft: #e4e9fd;
+  --behind: #c2410c;
+  --behind-soft: #fbe7dc;
+  --behind-text: #9a3412;
+  --chart-1: #2b50e8;
+  --chart-2: #16161a;
+  --chart-3: #c2410c;
+  --chart-4: #0f7b5f;
+  --chart-5: #8c8a83;
 }
 
 @layer base {
@@ -95,5 +110,12 @@
     font-family: var(--font-heading);
     font-weight: 800;
     letter-spacing: 0;
+  }
+  /* Big titles: Archivo at its narrowest, uppercase, like the designs. */
+  .title-xl {
+    font-stretch: 62%;
+    font-weight: 900;
+    text-transform: uppercase;
+    line-height: 0.9;
   }
 }
