@@ -2,6 +2,7 @@ import 'server-only';
 
 import { NextResponse } from 'next/server';
 
+import { accessFor } from './access';
 import { auth } from './auth';
 
 /** JSON response that no cache (browser, service worker, CDN) may keep. */
@@ -22,5 +23,10 @@ export async function syncUser(request: Request): Promise<{ userId: string } | {
   }
   const session = await auth.api.getSession({ headers: request.headers });
   if (!session) return { error: json({ error: 'Sign in to sync' }, 401) };
+  // Read from the database, not the cached session, so an admit takes effect at once.
+  const access = await accessFor(session.user.id);
+  if (access.status === 'waitlisted') {
+    return { error: json({ error: 'waitlisted', position: access.position }, 403) };
+  }
   return { userId: session.user.id };
 }

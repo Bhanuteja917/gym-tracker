@@ -29,6 +29,11 @@ model User {
   weeklyPlan       Json?
   /// Weeks saved as templates (src/lib/plan.ts); null = none.
   planTemplates    Json?
+  /// "active" can use the app; "waitlisted" signed up after the user cap was
+  /// reached and waits for an admin (src/server/access.ts).
+  status           String            @default("active")
+  /// When a waitlisted user was let in; null for users who were never waitlisted.
+  admittedAt       DateTime?
   sessions         Session[]
   accounts         Account[]
   passkeys         Passkey[]
@@ -39,6 +44,7 @@ model User {
   syncMutations    SyncMutation[]
 
   @@unique([email])
+  @@index([status, createdAt])
   @@map("user")
 }
 
@@ -243,4 +249,13 @@ model SyncMutation {
   @@id([userId, id])
   @@index([appliedAt])
   @@map("sync_mutation")
+}
+
+/// App-wide settings an admin changes from the app, e.g. "userCap".
+model AppConfig {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+
+  @@map("app_config")
 }

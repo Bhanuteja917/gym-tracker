@@ -24,6 +24,8 @@ function describe(error: { code?: string; message?: string; status?: number }): 
       return `Use at least ${MIN_PASSWORD} characters.`;
     case 'INVALID_EMAIL':
       return 'Enter a valid email address.';
+    case 'EMAIL_NOT_VERIFIED':
+      return 'Confirm your email first. We’ve sent you a new link.';
   }
   if (error.status === 403) return 'This account is not allowed to use this app.';
   if (error.status === 429) return 'Too many attempts. Wait a minute and try again.';
@@ -38,6 +40,12 @@ export function PasswordForm() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  /** Set after sign-up when the account must confirm its email, or after asking for a reset link. */
+  const [sent, setSent] = useState<{
+    kind: 'confirm' | 'reset';
+    email: string;
+  } | null>(null);
+  const [forgot, setForgot] = useState(false);
   const signingUp = mode === 'sign-up';
 
   // Offer saved passkeys in the email field's suggestions (Face ID on iPhone).
@@ -62,17 +70,71 @@ export function PasswordForm() {
       return setError(`Use at least ${MIN_PASSWORD} characters.`);
     }
     setPending(true);
-    const { error } = signingUp
-      ? await authClient.signUp.email({ name: name.trim() || email.split('@')[0]!, email, password })
-      : await authClient.signIn.email({ email, password, rememberMe: true });
-    if (error) {
-      setError(describe(error));
+    if (forgot) {
+      const { error } = await authClient.requestPasswordReset({
+        email,
+        redirectTo: '/reset-password',
+      });
       setPending(false);
-      return;
+      if (error) return setError(describe(error));
+      return setSent({ kind: 'reset', email });
+    }
+    if (signingUp) {
+      const { data, error } = await authClient.signUp.email({
+        name: name.trim() || email.split('@')[0]!,
+        email,
+        password,
+        callbackURL: '/',
+      });
+      if (error) {
+        setError(describe(error));
+        setPending(false);
+        return;
+      }
+      // No session yet: the account has to confirm its email first.
+      if (!data?.token) {
+        setPending(false);
+        return setSent({ kind: 'confirm', email });
+      }
+    } else {
+      const { error } = await authClient.signIn.email({
+        email,
+        password,
+        rememberMe: true,
+        callbackURL: '/',
+      });
+      if (error) {
+        setError(describe(error));
+        setPending(false);
+        return;
+      }
     }
     // Full load so every server component renders with the new session.
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
     window.location.assign('/');
+  }
+
+  if (sent) {
+    return (
+      <div className="bg-card space-y-3 rounded-[20px] border p-5 text-center">
+        <h2 className="text-xl font-bold">Check your email</h2>
+        <p className="text-muted-foreground text-sm">
+          {sent.kind === 'confirm'
+            ? `We sent a link to ${sent.email}. Tap it to confirm your email and finish signing up.`
+            : `If ${sent.email} has an account, we sent it a link to choose a new password.`}
+        </p>
+        <Button
+          variant="ghost"
+          onClick={() => {
+            setSent(null);
+            setForgot(false);
+            setMode('sign-in');
+          }}
+        >
+          Back to sign in
+        </Button>
+      </div>
+    );
   }
 
   return (
@@ -86,6 +148,7 @@ export function PasswordForm() {
             aria-selected={mode === m}
             onClick={() => {
               setMode(m);
+              setForgot(false);
               setError(null);
             }}
             className={cn('rounded-md py-1.5', mode === m ? 'bg-background shadow-sm' : 'text-muted-foreground')}
@@ -99,7 +162,13 @@ export function PasswordForm() {
         {signingUp && (
           <div className="space-y-1.5">
             <Label htmlFor={`${id}-name`}>Name</Label>
-            <Input id={`${id}-name`} autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} className="h-11" />
+            <Input
+              id={`${id}-name`}
+              autoComplete="name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              className="h-11"
+            />
           </div>
         )}
         <div className="space-y-1.5">
@@ -115,20 +184,44 @@ export function PasswordForm() {
             className="h-11"
           />
         </div>
-        <div className="space-y-1.5">
-          <Label htmlFor={`${id}-password`}>Password</Label>
-          <Input
-            id={`${id}-password`}
-            type="password"
-            autoComplete={signingUp ? 'new-password' : 'current-password'}
-            required
-            minLength={signingUp ? MIN_PASSWORD : undefined}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="h-11"
-          />
-          {signingUp && <p className="text-muted-foreground text-xs">At least {MIN_PASSWORD} characters.</p>}
-        </div>
+        {!forgot && (
+          <div className="space-y-1.5">
+            <div className="flex items-baseline justify-between">
+              <Label htmlFor={`${id}-password`}>Password</Label>
+              {!signingUp && (
+                <button
+                  type="button"
+                  className="text-primary text-xs font-medium"
+                  onClick={() => {
+                    setForgot(true);
+                    setError(null);
+                  }}
+                >
+                  Forgot password?
+                </button>
+              )}
+            </div>
+            <Input
+              id={`${id}-password`}
+              type="password"
+              autoComplete={signingUp ? 'new-password' : 'current-password'}
+              required
+              minLength={signingUp ? MIN_PASSWORD : undefined}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="h-11"
+            />
+            {signingUp && <p className="text-muted-foreground text-xs">At least {MIN_PASSWORD} characters.</p>}
+          </div>
+        )}
+        {forgot && (
+          <p className="text-muted-foreground text-sm">
+            Enter your email and we’ll send you a link to choose a new password.{' '}
+            <button type="button" className="text-primary font-medium" onClick={() => setForgot(false)}>
+              Back to sign in
+            </button>
+          </p>
+        )}
         {error && (
           <p role="alert" className="text-destructive text-sm">
             {error}
@@ -136,7 +229,7 @@ export function PasswordForm() {
         )}
         <Button type="submit" size="lg" className="h-12 w-full text-base" disabled={pending}>
           {pending && <Spinner />}
-          {signingUp ? 'Create account' : 'Sign in'}
+          {forgot ? 'Send reset link' : signingUp ? 'Create account' : 'Sign in'}
         </Button>
       </form>
     </div>

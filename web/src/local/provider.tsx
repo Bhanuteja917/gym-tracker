@@ -22,6 +22,8 @@ export type BootState =
   /** No account on this device yet and no connection to ask the server. */
   | { status: 'offline' }
   | { status: 'error' }
+  /** Signed up after the user cap was reached; waits for an admin to let them in. */
+  | { status: 'waitlisted'; position: number | null }
   | { status: 'ready'; db: GymDB; engine: SyncEngine; account: StoredAccount };
 
 type Ready = Extract<BootState, { status: 'ready' }>;
@@ -73,6 +75,10 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
         return setState({ status: 'offline' });
       }
       if (response.status === 401) return window.location.replace('/sign-in');
+      if (response.status === 403) {
+        const body = (await response.json().catch(() => null)) as { error?: string; position?: number | null } | null;
+        if (body?.error === 'waitlisted') return setState({ status: 'waitlisted', position: body.position ?? null });
+      }
       if (!response.ok || response.redirected) return setState({ status: 'error' });
       const page = (await response.json()) as PullResponse;
       const account = toAccount(page.user);
@@ -145,7 +151,10 @@ export function LocalDataProvider({ children }: { children: ReactNode }) {
     [state],
   );
 
-  const boot = useMemo(() => ({ state, retry: () => setAttempt((n) => n + 1) }), [state]);
+  const boot = useMemo(() => ({ state, retry: () => {
+    setState({ status: 'loading' });
+    setAttempt((n) => n + 1);
+  } }), [state]);
   const local = useMemo(() => (state.status === 'ready' ? { ...state, mutate } : null), [state, mutate]);
 
   return (
