@@ -21,5 +21,15 @@ export function describeChange(entity: Entity, data: Data): string {
       return typeof data?.name === 'string' ? `Exercise “${data.name}”` : 'An exercise';
     case 'settings':
       return 'Default unit';
+    case 'plan':
+      return typeof data?.name === 'string' ? `Plan “${data.name}”` : 'A plan';
+    case 'goal':
+      return 'A goal';
+    case 'bodyweight':
+      return typeof data?.weight === 'number' && typeof data.unit === 'string'
+        ? `Weigh-in: ${data.weight} ${data.unit}`
+        : 'A weigh-in';
+    case 'dayOverride':
+      return typeof data?.day === 'string' ? `Day swap on ${data.day}` : 'A day swap';
   }
 }

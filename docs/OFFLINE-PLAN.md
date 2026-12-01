@@ -16,6 +16,7 @@ offline. Code: `web/src/local/` (device), `web/src/server/sync.ts` and
 | Conflicts | Detected with a per-row `version`. The server's copy wins; the device keeps its losing change in **Settings → Sync → Changes not applied** with "Use mine" / "Dismiss". Deletion wins over edits. New records never conflict. |
 | Cross-record rules | The server is strict on shape and ownership, lenient on rules between records: two workouts in progress (started on two devices) are allowed and the app says so; a duplicate exercise name created offline is renamed "Name (2)". |
 | Settings | Default unit, attendance grid (3 or 6 months, optional start date) and the weekly plan sync as one record, last write wins. Older app versions that send only the unit leave the grid settings alone. |
+| Plans and pace | Plans (`plan`: the active one plus templates, days as one JSON document), goals, weigh-ins and day swaps sync as their own rows like workouts (protocol 2). The old `user.weeklyPlan`/`planTemplates` JSON is moved into plan rows on the user's next sync (`src/server/plans.ts`) and cleared; settings still carry a weekday view of the plan so app versions on protocol 1 keep working, and their plan edits are written to the rows. |
 | Set duration | `durationSec` on sets (timed sets like planks); a set needs reps or a time. |
 | Platform | iOS 17+. No Background Sync on iOS: sync runs while the app is open. |
 

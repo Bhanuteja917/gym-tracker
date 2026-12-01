@@ -13,9 +13,10 @@ import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { startWorkout } from '@/local/mutations';
 import { useLocal, useLocalQuery } from '@/local/provider';
-import { getInProgress, getSettings, listExercises, listFinishedWorkouts } from '@/local/queries';
+import { getActivePlan, getInProgress, getSettings, listExercises, listFinishedWorkouts } from '@/local/queries';
 import { AppLink, navigate } from '@/local/router';
 import { dayName, formatTarget, WEEKDAY_LABELS, WEEKDAYS, weekdayOf, type WeeklyPlan, type Weekday } from '@/lib/plan';
+import { dayForWeekday } from '@/lib/plan-doc';
 import { cn } from '@/lib/utils';
 
 export function HomeScreen() {
@@ -24,6 +25,7 @@ export function HomeScreen() {
   const recent = useLocalQuery((db) => listFinishedWorkouts(db, 3), []);
   const settings = useLocalQuery(getSettings, []);
   const exercises = useLocalQuery(listExercises, []);
+  const activePlan = useLocalQuery(getActivePlan, []);
   const [pending, startTransition] = useTransition();
 
   const now = new Date();
@@ -34,8 +36,12 @@ export function HomeScreen() {
   const hasPlan = settings ? Object.values(settings.weeklyPlan).some((d) => d.items.length > 0) : false;
 
   function start(exerciseIds: string[] = []) {
+    // A workout started from today's plan remembers which plan day it was.
+    const planDay = exerciseIds.length > 0 && activePlan ? dayForWeekday(activePlan.days, weekday) : undefined;
     startTransition(async () => {
-      const result = await mutate((db) => startWorkout(db, new Date(), exerciseIds));
+      const result = await mutate((db) =>
+        startWorkout(db, new Date(), exerciseIds, planDay && activePlan ? { planId: activePlan.id, planDayId: planDay.id } : undefined),
+      );
       if (result.ok) navigate(`/workout?id=${result.data}`);
       else toast.error(result.error);
     });

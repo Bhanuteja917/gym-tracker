@@ -61,8 +61,26 @@ async function pullAll(userId: string, cursor = 0n, limit?: number) {
     workouts: pages.flatMap((p) => p.workouts),
     workoutExercises: pages.flatMap((p) => p.workoutExercises),
     sets: pages.flatMap((p) => p.sets),
+    plans: pages.flatMap((p) => p.plans),
+    goals: pages.flatMap((p) => p.goals),
+    bodyweights: pages.flatMap((p) => p.bodyweights),
+    dayOverrides: pages.flatMap((p) => p.dayOverrides),
   };
 }
+
+const planItem = (exerciseId: string, extra: object = {}) => ({
+  id: randomUUID(),
+  exerciseId,
+  sets: 3,
+  repMin: 8,
+  repMax: 12,
+  durationSec: null,
+  note: null,
+  restSec: null,
+  goalId: null,
+  ...extra,
+});
+const plan = (name: string, active: boolean, days: object[] = []) => ({ name, active, mode: 'weekdays', days, startedOn: null });
 
 describe.skipIf(!hasTestDb)('sync (database)', () => {
   beforeEach(resetDb);
@@ -206,7 +224,7 @@ describe.skipIf(!hasTestDb)('sync (database)', () => {
     await applyPush(a.id, [mut('settings', 'settings', { defaultUnit: 'lb' })]);
     expect((await pullChanges(a.id, 0n)).user).toMatchObject({ defaultUnit: 'lb', weeklyPlan });
 
-    const planTemplates = [{ id: 't1', name: 'Travel week', days: weeklyPlan }];
+    const planTemplates = [{ id: randomUUID(), name: 'Travel week', days: weeklyPlan }];
     await applyPush(a.id, [mut('settings', 'settings', { defaultUnit: 'lb', planTemplates })]);
     await applyPush(a.id, [mut('settings', 'settings', { defaultUnit: 'lb', weeklyPlan: EMPTY_PLAN })]);
     expect((await pullChanges(a.id, 0n)).user).toMatchObject({ weeklyPlan: EMPTY_PLAN, planTemplates });
@@ -269,5 +287,129 @@ describe.skipIf(!hasTestDb)('sync (database)', () => {
     expect(all.workouts).toHaveLength(3);
     expect(all.sets).toHaveLength(3);
     expect(all.workouts.find((w) => w.id === first!.id)?.notes).toBe('edited');
+  });
+
+  it('moves a plan from the old user columns into plan rows on the next sync', async () => {
+    const a = await createUser();
+    const weeklyPlan = {
+      ...EMPTY_PLAN,
+      mon: { title: 'Upper', items: [{ exerciseId: 'e1', sets: 3, reps: '8–12' }] },
+      fri: { title: 'Core', items: [{ exerciseId: 'e2', sets: 2, reps: '45 s' }] },
+    };
+    const templateId = randomUUID();
+    await prisma.user.update({
+      where: { id: a.id },
+      data: { weeklyPlan, planTemplates: [{ id: templateId, name: 'Travel', days: weeklyPlan }, { id: 't2', name: 'Old', days: EMPTY_PLAN }] },
+    });
+
+    const rows = await pullAll(a.id);
+    const active = rows.plans.find((p) => p.active)!;
+    expect(active).toMatchObject({ name: 'My plan', mode: 'weekdays' });
+    expect(active.days.map((d) => d.weekday)).toEqual(['mon', 'fri']);
+    expect(active.days[0]!.items[0]).toMatchObject({ exerciseId: 'e1', repMin: 8, repMax: 12 });
+    expect(active.days[1]!.items[0]).toMatchObject({ exerciseId: 'e2', repMin: null, durationSec: 45 });
+    expect(rows.plans.filter((p) => !p.active).map((p) => p.name)).toEqual(['Travel', 'Old']);
+    expect(rows.plans.find((p) => p.name === 'Travel')!.id).toBe(templateId);
+
+    // The columns are cleared, the view an older app reads is unchanged, and a second sync does nothing.
+    const user = await prisma.user.findUniqueOrThrow({ where: { id: a.id } });
+    expect(user.weeklyPlan).toBeNull();
+    expect(user.planTemplates).toBeNull();
+    const again = await pullChanges(a.id, 0n);
+    expect(again.plans).toHaveLength(3);
+    expect(again.user.weeklyPlan).toEqual(weeklyPlan);
+    expect(again.user.planTemplates.map((t) => t.name)).toEqual(['Travel', 'Old']);
+  });
+
+  it('keeps an older app working: its settings change edits the plan rows', async () => {
+    const a = await createUser();
+    const week = { ...EMPTY_PLAN, tue: { title: 'Lower', items: [{ exerciseId: 'e1', sets: 4, reps: '6–8' }] } };
+    await applyPush(a.id, [mut('settings', 'settings', { defaultUnit: 'kg', weeklyPlan: week })]);
+    const [first] = (await pullAll(a.id)).plans;
+    await applyPush(a.id, [mut('settings', 'settings', { defaultUnit: 'kg', weeklyPlan: { ...week, tue: { ...week.tue, title: 'Legs' } } })]);
+    const [second] = (await pullAll(a.id)).plans;
+    // Same plan, same day and item ids: workouts pointing at them stay attached.
+    expect(second!.id).toBe(first!.id);
+    expect(second!.days[0]).toMatchObject({ id: first!.days[0]!.id, title: 'Legs' });
+    expect(second!.days[0]!.items[0]!.id).toBe(first!.days[0]!.items[0]!.id);
+  });
+
+  it('syncs plans, with one active at a time', async () => {
+    const a = await createUser();
+    const one = randomUUID();
+    const two = randomUUID();
+    const day = { id: randomUUID(), weekday: 'mon', title: 'Upper', items: [planItem('e1')] };
+    await applyPush(a.id, [mut('plan', one, plan('Bulk', true, [day]))]);
+    const [made] = await applyPush(a.id, [mut('plan', two, plan('Cut', true))]);
+    expect(made).toMatchObject({ status: 'applied', row: { id: two, active: true } });
+    const rows = await pullAll(a.id);
+    expect(rows.plans.find((p) => p.id === one)).toMatchObject({ active: false, version: 2 });
+    expect((await pullChanges(a.id, 0n)).user.weeklyPlan.mon.items).toEqual([]);
+
+    const broken = await applyPush(a.id, [
+      mut('plan', randomUUID(), plan('Bad', false, [{ ...day, items: [planItem('e1', { repMin: 12, repMax: 8 })] }])),
+      mut('plan', randomUUID(), plan('Twins', false, [day, { ...day, id: randomUUID() }])),
+    ]);
+    expect(broken.map((r) => r.status)).toEqual(['rejected', 'rejected']);
+
+    await applyPush(a.id, [mut('plan', one, null, { op: 'delete', baseVersion: 2 })]);
+    expect((await pullAll(a.id)).plans.find((p) => p.id === one)?.deletedAt).not.toBeNull();
+  });
+
+  it('links a workout to its plan day, and drops a plan that isn’t the user’s', async () => {
+    const a = await createUser();
+    const b = await createUser();
+    const planId = randomUUID();
+    const dayId = randomUUID();
+    await applyPush(a.id, [mut('plan', planId, plan('Mine', true, [{ id: dayId, weekday: 'mon', title: '', items: [] }]))]);
+    const mine = randomUUID();
+    const theirs = randomUUID();
+    const [linked] = await applyPush(a.id, [mut('workout', mine, { ...workout(), planId, planDayId: dayId })]);
+    expect(linked!.row).toMatchObject({ planId, planDayId: dayId });
+    const [dropped] = await applyPush(b.id, [mut('workout', theirs, { ...workout(), planId, planDayId: dayId })]);
+    expect(dropped!.row).toMatchObject({ planId: null, planDayId: null });
+    // An older app doesn't send the plan; editing the workout keeps it.
+    const [edited] = await applyPush(a.id, [mut('workout', mine, { ...workout(), notes: 'x' }, { baseVersion: 1 })]);
+    expect(edited!.row).toMatchObject({ notes: 'x', planId, planDayId: dayId });
+  });
+
+  it('syncs goals, weigh-ins and day swaps', async () => {
+    const a = await createUser();
+    const b = await createUser();
+    const [ex] = await applyPush(a.id, [mut('exercise', randomUUID(), exercise('Bench'))]);
+    const exerciseId = (ex!.row as { id: string }).id;
+    const goal = {
+      kind: 'lift',
+      exerciseId,
+      muscleGroup: null,
+      startValue: 40,
+      targetValue: 60,
+      unit: 'kg',
+      startDate: '2026-10-26T00:00:00.000Z',
+      pace: 'steady',
+      ratePerWeek: 1.25,
+      status: 'active',
+    };
+    const goalId = randomUUID();
+    const results = await applyPush(a.id, [
+      mut('goal', goalId, goal),
+      mut('goal', randomUUID(), { ...goal, exerciseId: null }),
+      mut('goal', randomUUID(), { ...goal, kind: 'volume', exerciseId: null, unit: 'sets' }),
+      mut('bodyweight', randomUUID(), { measuredAt: '2026-12-01T07:00:00.000Z', weight: 59.2, unit: 'kg' }),
+      mut('dayOverride', randomUUID(), { day: '2026-12-03', kind: 'borrow', planDayId: 'd1' }),
+      mut('dayOverride', randomUUID(), { day: '2026-12-04', kind: 'trade', planDayId: null }),
+    ]);
+    expect(results.map((r) => r.status)).toEqual(['applied', 'rejected', 'rejected', 'applied', 'applied', 'rejected']);
+    const [stolen] = await applyPush(b.id, [mut('goal', randomUUID(), goal)]);
+    expect(stolen).toMatchObject({ status: 'rejected', error: 'Exercise not found' });
+
+    const rows = await pullAll(a.id);
+    expect(rows.goals).toMatchObject([{ id: goalId, kind: 'lift', ratePerWeek: 1.25 }]);
+    expect(rows.bodyweights).toMatchObject([{ weight: 59.2, unit: 'kg' }]);
+    expect(rows.dayOverrides).toMatchObject([{ day: '2026-12-03', kind: 'borrow', planDayId: 'd1' }]);
+    expect((await pullAll(b.id)).goals).toEqual([]);
+
+    await applyPush(a.id, [mut('goal', goalId, null, { op: 'delete', baseVersion: 1 })]);
+    expect((await pullAll(a.id)).goals[0]!.deletedAt).not.toBeNull();
   });
 });

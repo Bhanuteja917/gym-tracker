@@ -4,10 +4,18 @@
  * writes the row, so a change and its outbox entry are saved together.
  */
 import type {
+  BodyweightData,
+  DayOverrideData,
   Entity,
   ExerciseData,
+  GoalData,
+  PlanData,
   SetData,
+  WireBodyweight,
+  WireDayOverride,
   WireExercise,
+  WireGoal,
+  WirePlan,
   WireSet,
   WireWorkout,
   WireWorkoutExercise,
@@ -15,7 +23,18 @@ import type {
   WorkoutExerciseData,
 } from '@/lib/sync-protocol';
 
-import type { GymDB, LocalExercise, LocalSet, LocalWorkout, LocalWorkoutExercise, OutboxEntry } from './db';
+import type {
+  GymDB,
+  LocalBodyweight,
+  LocalDayOverride,
+  LocalExercise,
+  LocalGoal,
+  LocalPlan,
+  LocalSet,
+  LocalWorkout,
+  LocalWorkoutExercise,
+  OutboxEntry,
+} from './db';
 
 export type SyncedEntity = Exclude<Entity, 'settings'>;
 
@@ -32,6 +51,8 @@ export const toData = {
     startedAt: r.startedAt.toISOString(),
     endedAt: r.endedAt ? r.endedAt.toISOString() : null,
     notes: r.notes,
+    planId: r.planId ?? null,
+    planDayId: r.planDayId ?? null,
   }),
   workoutExercise: (r: LocalWorkoutExercise): WorkoutExerciseData => ({
     workoutId: r.workoutId,
@@ -50,6 +71,31 @@ export const toData = {
     notes: r.notes,
     completedAt: r.completedAt.toISOString(),
   }),
+  plan: (r: LocalPlan): PlanData => ({
+    name: r.name,
+    active: r.active,
+    mode: r.mode,
+    days: r.days,
+    startedOn: r.startedOn ? r.startedOn.toISOString() : null,
+  }),
+  goal: (r: LocalGoal): GoalData => ({
+    kind: r.kind,
+    exerciseId: r.exerciseId,
+    muscleGroup: r.muscleGroup,
+    startValue: r.startValue,
+    targetValue: r.targetValue,
+    unit: r.unit,
+    startDate: r.startDate.toISOString(),
+    pace: r.pace,
+    ratePerWeek: r.ratePerWeek,
+    status: r.status,
+  }),
+  bodyweight: (r: LocalBodyweight): BodyweightData => ({
+    measuredAt: r.measuredAt.toISOString(),
+    weight: r.weight,
+    unit: r.unit,
+  }),
+  dayOverride: (r: LocalDayOverride): DayOverrideData => ({ day: r.day, kind: r.kind, planDayId: r.planDayId }),
 };
 
 // ---- wire row → local row ----
@@ -70,6 +116,8 @@ export const fromWire = {
     startedAt: new Date(r.startedAt),
     endedAt: r.endedAt ? new Date(r.endedAt) : null,
     notes: r.notes,
+    planId: r.planId ?? null,
+    planDayId: r.planDayId ?? null,
   }),
   workoutExercise: (r: WireWorkoutExercise): LocalWorkoutExercise => ({
     id: r.id,
@@ -92,6 +140,45 @@ export const fromWire = {
     notes: r.notes,
     completedAt: new Date(r.completedAt),
   }),
+  plan: (r: WirePlan): LocalPlan => ({
+    id: r.id,
+    version: r.version,
+    name: r.name,
+    active: r.active,
+    mode: r.mode,
+    days: r.days,
+    startedOn: r.startedOn ? new Date(r.startedOn) : null,
+    // A conflict's saved copy has no createdAt; it's kept from the current row when re-applied.
+    createdAt: r.createdAt ? new Date(r.createdAt) : new Date(),
+  }),
+  goal: (r: WireGoal): LocalGoal => ({
+    id: r.id,
+    version: r.version,
+    kind: r.kind,
+    exerciseId: r.exerciseId,
+    muscleGroup: r.muscleGroup,
+    startValue: r.startValue,
+    targetValue: r.targetValue,
+    unit: r.unit,
+    startDate: new Date(r.startDate),
+    pace: r.pace,
+    ratePerWeek: r.ratePerWeek,
+    status: r.status,
+  }),
+  bodyweight: (r: WireBodyweight): LocalBodyweight => ({
+    id: r.id,
+    version: r.version,
+    measuredAt: new Date(r.measuredAt),
+    weight: r.weight,
+    unit: r.unit,
+  }),
+  dayOverride: (r: WireDayOverride): LocalDayOverride => ({
+    id: r.id,
+    version: r.version,
+    day: r.day,
+    kind: r.kind,
+    planDayId: r.planDayId,
+  }),
 };
 
 export const TABLE_OF = {
@@ -99,6 +186,10 @@ export const TABLE_OF = {
   workout: 'workouts',
   workoutExercise: 'workoutExercises',
   set: 'sets',
+  plan: 'plans',
+  goal: 'goals',
+  bodyweight: 'bodyweights',
+  dayOverride: 'dayOverrides',
 } as const satisfies Record<SyncedEntity, string>;
 
 export function entriesFor(db: GymDB, entity: Entity, entityId: string) {
