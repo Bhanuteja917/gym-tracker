@@ -1,6 +1,6 @@
 'use client';
 
-import { Play, Settings } from 'lucide-react';
+import { ArrowRight, Settings } from 'lucide-react';
 import { useTransition } from 'react';
 import { toast } from 'sonner';
 
@@ -41,100 +41,119 @@ export function HomeScreen() {
     });
   }
 
+  const title =
+    settings === undefined ? 'Workout' : today && today.items.length > 0 ? today.title || 'Today' : hasPlan ? 'Rest' : 'Workout';
+  const plannedSets = planned.reduce((n, i) => n + i.sets, 0);
+
   return (
     <>
       <header className="flex items-center justify-between pt-4 pb-5">
         <div className="flex items-center gap-2.5">
-          <Logo className="size-6" />
-          <span className="font-heading text-lg font-bold tracking-tight">SetStack</span>
+          <Logo className="size-7" />
+          <span className="font-heading text-2xl font-extrabold tracking-wide uppercase">SetStack</span>
         </div>
         <AppLink
           href="/settings"
           aria-label="Settings"
-          className="bg-card flex size-11 items-center justify-center rounded-full border text-[15px] font-semibold"
+          className="bg-card flex size-11 items-center justify-center rounded-full text-[15px] font-semibold"
         >
           <Settings className="size-5" />
         </AppLink>
       </header>
-      <div className="mb-5 space-y-1">
-        <p className="text-muted-foreground text-sm">
-          {now.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' })}
+      <div className="mb-6 space-y-1.5">
+        <p className="text-muted-foreground text-[13px] font-bold tracking-[0.12em] uppercase">
+          {now.toLocaleDateString(undefined, { weekday: 'long' })} · Today
         </p>
-        <h1 className="text-[40px] leading-[1.05] font-bold tracking-tight">
-          {settings === undefined ? 'Workout' : today && today.items.length > 0 ? `${dayName(today)} day` : hasPlan ? 'Rest day' : 'Workout'}
+        <h1
+          className={cn(
+            'font-heading leading-[0.85] font-black break-words uppercase',
+            title.length > 8 ? 'text-[64px]' : 'text-[104px]',
+          )}
+        >
+          {title}
         </h1>
+        {planned.length > 0 && (
+          <p className="text-muted-foreground text-[15px] font-medium">
+            {planned.length} exercise{planned.length === 1 ? '' : 's'} · {plannedSets} sets ·{' '}
+            <AppLink href={`/plan/day?day=${weekday}`} className="text-foreground font-semibold underline-offset-4 hover:underline">
+              Edit
+            </AppLink>
+          </p>
+        )}
       </div>
       {inProgress === undefined || recent === undefined || settings === undefined || exercises === undefined ? (
         <ListSkeleton rows={3} />
       ) : (
         <div className="space-y-6">
+          {inProgress.length === 0 && planned.length > 0 && (
+            <ol className="space-y-1.5" aria-label="Today’s exercises">
+              {planned.map((item, i) => (
+                <li
+                  key={`${item.exerciseId}-${i}`}
+                  className={cn(
+                    'flex h-10 items-center justify-between gap-3 rounded-lg px-3.5',
+                    i % 2 === 0 ? 'mr-6' : 'ml-6',
+                    i === 0 ? 'bg-primary text-primary-foreground' : 'bg-card border',
+                  )}
+                >
+                  <span className={cn('truncate text-[15px]', i === 0 ? 'font-bold' : 'font-semibold')}>
+                    {byId.get(item.exerciseId)!.name}
+                  </span>
+                  <span className={cn('shrink-0 text-sm tabular-nums', i === 0 ? 'font-bold' : 'text-muted-foreground')}>
+                    {formatTarget(item)}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
+
           {hasPlan && <WeekStrip plan={settings.weeklyPlan} today={weekday} />}
+
           {inProgress.length > 0 ? (
             inProgress.map((w) => (
-              <div key={w.id} className="bg-card rounded-[20px] border p-5">
-                <p className="text-muted-foreground text-sm">
-                  In progress since <LocalTime date={w.startedAt} format={inProgress.length > 1 ? 'dayTime' : 'time'} />
-                </p>
-                <Button asChild size="lg" className="font-heading mt-3 h-13 w-full rounded-[14px] text-base font-bold">
-                  <AppLink href={`/workout?id=${w.id}`}>Continue workout</AppLink>
-                </Button>
-              </div>
-            ))
-          ) : planned.length > 0 ? (
-            <section className="bg-card space-y-3.5 rounded-[20px] border p-[18px]">
-              <div className="flex items-baseline justify-between gap-2">
-                <h2 className="text-lg font-bold">Today’s plan</h2>
-                <div className="text-muted-foreground flex shrink-0 items-baseline gap-3 text-[13px]">
-                  <span>
-                    {planned.length} exercise{planned.length === 1 ? '' : 's'}
+              <AppLink
+                key={w.id}
+                href={`/workout?id=${w.id}`}
+                className="bg-primary text-primary-foreground flex items-center justify-between rounded-2xl px-5 py-4"
+              >
+                <span>
+                  <span className="block text-xs font-bold tracking-[0.12em] uppercase">
+                    In progress since <LocalTime date={w.startedAt} format={inProgress.length > 1 ? 'dayTime' : 'time'} />
                   </span>
-                  <AppLink href={`/plan/day?day=${weekday}`} className="text-primary font-medium">
-                    Edit
-                  </AppLink>
-                </div>
-              </div>
-              <ol className="divide-y text-[15px]">
-                {planned.map((item, i) => (
-                  <li key={`${item.exerciseId}-${i}`} className="flex justify-between gap-3 py-2.5">
-                    <span className="truncate">{byId.get(item.exerciseId)!.name}</span>
-                    <span className="text-muted-foreground shrink-0 tabular-nums">{formatTarget(item)}</span>
-                  </li>
-                ))}
-              </ol>
-              <Button
-                size="lg"
-                className="font-heading h-13 w-full rounded-[14px] text-base font-bold"
+                  <span className="font-heading block text-[28px] leading-tight font-extrabold uppercase">Continue</span>
+                </span>
+                <ArrowRight className="size-7" strokeWidth={2.6} />
+              </AppLink>
+            ))
+          ) : (
+            <div className="space-y-1">
+              <button
+                type="button"
                 onClick={() => start(planned.map((i) => i.exerciseId))}
                 disabled={pending}
+                className="bg-primary text-primary-foreground font-heading flex h-16 w-full items-center justify-between rounded-2xl px-[22px] text-[28px] font-extrabold tracking-wide uppercase disabled:opacity-60"
               >
-                {pending ? <Spinner /> : <Play className="size-5" />} Start workout
-              </Button>
-              <Button variant="ghost" className="text-muted-foreground w-full" onClick={() => start()} disabled={pending}>
-                Start an empty workout instead
-              </Button>
-            </section>
-          ) : (
-            <div className="space-y-2">
-              <Button
-                size="lg"
-                className="font-heading h-14 w-full rounded-2xl text-base font-bold"
-                onClick={() => start()}
-                disabled={pending}
-              >
-                {pending ? <Spinner /> : <Play className="size-5" />} Start workout
-              </Button>
-              <p className="text-muted-foreground text-center text-sm">
-                {hasPlan ? (
-                  'Today is a rest day in your plan.'
-                ) : (
-                  <>
-                    <AppLink href="/plan" className="underline">
-                      Plan your week
-                    </AppLink>{' '}
-                    to start each day with its exercises.
-                  </>
-                )}
-              </p>
+                {planned.length > 0 ? `Start ${title}` : 'Start workout'}
+                {pending ? <Spinner className="size-6" /> : <ArrowRight className="size-7" strokeWidth={2.6} />}
+              </button>
+              {planned.length > 0 ? (
+                <Button variant="ghost" className="text-muted-foreground h-11 w-full" onClick={() => start()} disabled={pending}>
+                  Start an empty workout instead
+                </Button>
+              ) : (
+                <p className="text-muted-foreground pt-2 text-center text-sm">
+                  {hasPlan ? (
+                    'Today is a rest day in your plan.'
+                  ) : (
+                    <>
+                      <AppLink href="/plan" className="underline">
+                        Plan your week
+                      </AppLink>{' '}
+                      to start each day with its exercises.
+                    </>
+                  )}
+                </p>
+              )}
             </div>
           )}
           {inProgress.length > 1 && (
@@ -166,40 +185,45 @@ export function HomeScreen() {
   );
 }
 
-/** Monday–Sunday with each day's plan; today filled in mint, rest days dashed. */
+/** Monday–Sunday: today in orange, training days outlined, rest days a dot. */
 function WeekStrip({ plan, today }: { plan: WeeklyPlan; today: Weekday }) {
   return (
-    <ol className="grid grid-cols-7 gap-1.5" aria-label="This week’s plan">
-      {WEEKDAYS.map((day) => {
-        const rest = plan[day].items.length === 0;
-        const isToday = day === today;
-        const short = rest ? '—' : (plan[day].title || dayName(plan[day])).slice(0, 3);
-        return (
-          <li key={day}>
-            <AppLink
-              href={`/plan/day?day=${day}`}
-              aria-label={`${WEEKDAY_LABELS[day]}: ${dayName(plan[day])}`}
-              aria-current={isToday ? 'date' : undefined}
-              className={cn(
-                'flex min-h-14 flex-col items-center justify-center gap-1.5 rounded-xl py-2',
-                isToday ? 'bg-primary text-primary-foreground' : rest ? 'border' : 'bg-card',
-              )}
-            >
-              <span className={cn('text-[11px]', isToday ? 'font-semibold' : 'text-muted-foreground')}>
-                {WEEKDAY_LABELS[day][0]}
-              </span>
-              <span
-                className={cn(
-                  'max-w-full truncate px-0.5 text-xs uppercase',
-                  isToday ? 'font-bold' : rest ? 'text-muted-foreground' : 'font-semibold',
-                )}
+    <section className="space-y-2">
+      <h2 className="text-muted-foreground font-sans text-[13px] font-semibold">This week</h2>
+      <ol className="grid grid-cols-7 gap-1.5" aria-label="This week’s plan">
+        {WEEKDAYS.map((day) => {
+          const rest = plan[day].items.length === 0;
+          const isToday = day === today;
+          return (
+            <li key={day}>
+              <AppLink
+                href={`/plan/day?day=${day}`}
+                aria-label={`${WEEKDAY_LABELS[day]}: ${dayName(plan[day])}`}
+                aria-current={isToday ? 'date' : undefined}
+                className="flex min-h-11 flex-col items-center gap-1"
               >
-                {short}
-              </span>
-            </AppLink>
-          </li>
-        );
-      })}
-    </ol>
+                <span
+                  className={cn(
+                    'flex h-6 w-full items-center justify-center rounded-md text-[10px] font-bold uppercase',
+                    isToday ? 'bg-primary text-primary-foreground' : !rest && 'border-input border-[1.5px]',
+                  )}
+                >
+                  {rest ? (
+                    <span className="bg-input size-1.5 rounded-full" />
+                  ) : (
+                    <span className={cn('max-w-full truncate px-0.5', !isToday && 'text-muted-foreground')}>
+                      {(plan[day].title || dayName(plan[day])).slice(0, 3)}
+                    </span>
+                  )}
+                </span>
+                <span className={cn('text-xs', isToday ? 'font-bold' : 'text-muted-foreground')}>
+                  {WEEKDAY_LABELS[day][0]}
+                </span>
+              </AppLink>
+            </li>
+          );
+        })}
+      </ol>
+    </section>
   );
 }

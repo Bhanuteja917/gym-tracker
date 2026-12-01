@@ -9,7 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { Textarea } from '@/components/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
-import { formatNumber, formatSeconds, type WeightUnit } from '@/lib/units';
+import { formatNumber, formatSeconds, WEIGHT_STEP, type WeightUnit } from '@/lib/units';
 import { firstError, type SetInput, setInputSchema } from '@/lib/validation';
 
 export type SetFormValues = {
@@ -28,8 +28,6 @@ export function parseSetForm(values: SetFormValues): { ok: true; data: SetInput 
   const parsed = setInputSchema.safeParse(values);
   return parsed.success ? { ok: true, data: parsed.data } : { ok: false, error: firstError(parsed.error) };
 }
-
-const STEP: Record<WeightUnit, number> = { lb: 5, kg: 2.5 };
 
 /** Weight × reps entry with steppers. Blank weight = bodyweight. Time, RPE and notes behind "More". */
 export function SetForm({
@@ -66,7 +64,7 @@ export function SetForm({
   const set = (patch: Partial<SetFormValues>) => setValues((v) => ({ ...v, ...patch }));
 
   function step(field: 'weight' | 'reps', direction: 1 | -1) {
-    const amount = field === 'weight' ? STEP[values.unit] : 1;
+    const amount = field === 'weight' ? WEIGHT_STEP[values.unit] : 1;
     const current = Number(values[field].replace(',', '.')) || 0;
     const next = Math.max(0, current + direction * amount);
     set({ [field]: next === 0 && field === 'weight' ? '' : formatNumber(next, 2) });

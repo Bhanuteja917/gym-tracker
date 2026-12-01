@@ -30,9 +30,9 @@ export function WorkoutScreen({ id }: { id: string }) {
   }
   if (!workout || !lastTime || !settings || !exercises) return <ListSkeleton rows={2} className="mt-16 h-48" />;
   // Targets from the plan for the day this workout was started on.
-  const targets = Object.fromEntries(
-    settings.weeklyPlan[weekdayOf(workout.startedAt)].items.map((i) => [i.exerciseId, i]),
-  );
+  const weekday = weekdayOf(workout.startedAt);
+  const day = settings.weeklyPlan[weekday];
+  const targets = Object.fromEntries(day.items.map((i) => [i.exerciseId, i]));
   return (
     <WorkoutEditor
       workout={workout}
@@ -40,6 +40,8 @@ export function WorkoutScreen({ id }: { id: string }) {
       defaultUnit={settings.defaultUnit}
       targets={targets}
       exercises={exercises.filter((e) => !e.archived)}
+      weekday={weekday}
+      dayTitle={day.items.length > 0 && day.title ? day.title : 'Workout'}
     />
   );
 }

@@ -3,6 +3,9 @@ export type WeightUnit = (typeof WEIGHT_UNITS)[number];
 
 export const KG_PER_LB = 0.45359237;
 
+/** One plate step: what the + and − buttons add, and what progression adds. */
+export const WEIGHT_STEP: Record<WeightUnit, number> = { lb: 5, kg: 2.5 };
+
 export function isWeightUnit(value: unknown): value is WeightUnit {
   return value === 'lb' || value === 'kg';
 }

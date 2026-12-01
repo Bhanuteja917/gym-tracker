@@ -1,11 +1,10 @@
 'use client';
 
-import { ArrowDownUp, Check, ChevronRight, MoreHorizontal, Play, RotateCcw, Trash2 } from 'lucide-react';
+import { ArrowDownUp, ArrowLeft, Check, ChevronRight, MoreHorizontal, Play, RotateCcw, Trash2, X } from 'lucide-react';
 import { type ReactNode, useState, useTransition } from 'react';
 import { toast } from 'sonner';
 
 import { LocalTime } from '@/components/local-time';
-import { PageHeader } from '@/components/page-header';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -24,7 +23,6 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Textarea } from '@/components/ui/textarea';
-import { UnsyncedLabel } from '@/components/workout-summary-card';
 import type { LocalExercise } from '@/local/db';
 import {
   addExerciseToWorkout,
@@ -37,9 +35,12 @@ import {
 } from '@/local/mutations';
 import { useLocal, useLocalQuery } from '@/local/provider';
 import { type ExerciseSession, getCurrentExerciseId, type WorkoutDetail, type WorkoutExerciseRow } from '@/local/queries';
-import { navigate } from '@/local/router';
+import { AppLink, navigate } from '@/local/router';
+import { useNow } from '@/hooks/use-now';
 import { formatDuration } from '@/lib/format';
-import { formatTarget, type PlanItem } from '@/lib/plan';
+import { formatTarget, type PlanItem, type Weekday } from '@/lib/plan';
+import { suggestWithProgression } from '@/lib/suggest';
+import { cn } from '@/lib/utils';
 import { volumeKg } from '@/lib/progress';
 import { convertWeight, formatNumber, formatSet, type WeightUnit } from '@/lib/units';
 import { notesSchema } from '@/lib/validation';
@@ -47,6 +48,10 @@ import { notesSchema } from '@/lib/validation';
 import { ExerciseCard } from './exercise-card';
 import { ExercisePicker } from './exercise-picker';
 import { ReorderSheet } from './reorder-sheet';
+import { DEFAULT_REST_SEC, loadRest, type Rest, RestTimer, saveRest } from './rest-timer';
+import { SetLogger } from './set-logger';
+import { SwapSheet } from './swap-sheet';
+import { WorkoutReceipt } from './workout-receipt';
 
 export function WorkoutEditor({
   workout,
@@ -54,6 +59,8 @@ export function WorkoutEditor({
   defaultUnit,
   targets,
   exercises,
+  weekday,
+  dayTitle,
 }: {
   workout: WorkoutDetail;
   lastTime: Record<string, ExerciseSession>;
@@ -61,6 +68,9 @@ export function WorkoutEditor({
   /** Planned sets × reps by exercise id. */
   targets: Record<string, PlanItem>;
   exercises: LocalExercise[];
+  /** The plan day the workout was started on, and its name ("Upper"). */
+  weekday: Weekday;
+  dayTitle: string;
 }) {
   const { mutate } = useLocal();
   const [pending, startTransition] = useTransition();
@@ -83,9 +93,23 @@ export function WorkoutEditor({
   );
   const current = inProgress
     ? (workout.exercises.find((e) => e.id === currentId) ??
-      workout.exercises.find((e) => e.id === lastLogged?.workoutExerciseId))
+      workout.exercises.find((e) => e.id === lastLogged?.workoutExerciseId) ??
+      // Nothing marked yet (a new workout): the first one, no extra tap to start.
+      workout.exercises.find((e) => e.sets.length === 0))
     : undefined;
   const upNext = workout.exercises.filter((e) => e.sets.length === 0 && e !== current);
+  const now = useNow(1000);
+
+  const [rest, setRestState] = useState<Rest | null>(() => (inProgress ? loadRest(workout.id) : null));
+  const setRest = (next: Rest | null) => {
+    setRestState(next);
+    saveRest(workout.id, next);
+  };
+  const restRow = rest ? workout.exercises.find((e) => e.sets.some((s) => s.id === rest.setId)) : undefined;
+  const restSet = restRow?.sets.find((s) => s.id === rest?.setId);
+
+  // One segment per planned set (or per logged set, past the plan) across the workout.
+  const segments = workout.exercises.reduce((n, e) => n + Math.max(targets[e.exercise.id]?.sets ?? 0, e.sets.length), 0);
 
   function makeCurrent(row: WorkoutExerciseRow) {
     startTransition(async () => {
@@ -122,7 +146,8 @@ export function WorkoutEditor({
         toast('Workout discarded: it had no sets.');
         navigate('/', { replace: true });
       } else {
-        toast.success('Workout saved');
+        setRest(null);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     });
   }
@@ -142,83 +167,174 @@ export function WorkoutEditor({
     });
   }
 
-  return (
-    <div className="space-y-4">
-      <PageHeader
-        title={<LocalTime date={workout.startedAt} format="day" />}
-        subtitle={
-          <>
-            <LocalTime date={workout.startedAt} format="time" />
-            {workout.endedAt
-              ? ` · ${formatDuration(workout.endedAt.getTime() - workout.startedAt.getTime())}`
-              : ' · In progress'}
-            {allSets.length > 0 &&
-              ` · ${allSets.length} sets${volume > 0 ? ` · ${formatNumber(volume, 0)} ${defaultUnit}` : ''}`}
-            {workout.unsynced && (
-              <>
-                <br />
-                <UnsyncedLabel />
-              </>
-            )}
-          </>
-        }
-        actions={
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon" aria-label="Workout options" disabled={pending}>
-                <MoreHorizontal />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              {done.length > 1 && (
-                <DropdownMenuItem onSelect={() => setReordering(true)}>
-                  <ArrowDownUp /> Change exercise order
-                </DropdownMenuItem>
-              )}
-              {!inProgress && (
-                <DropdownMenuItem onSelect={resume}>
-                  <RotateCcw /> Resume workout
-                </DropdownMenuItem>
-              )}
-              <DropdownMenuItem variant="destructive" onSelect={() => setConfirmDelete(true)}>
-                <Trash2 /> Delete workout
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        }
-      />
+  const menu = (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" className="bg-card size-11 rounded-full" aria-label="Workout options" disabled={pending}>
+          <MoreHorizontal />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {done.length > 1 && (
+          <DropdownMenuItem onSelect={() => setReordering(true)}>
+            <ArrowDownUp /> Change exercise order
+          </DropdownMenuItem>
+        )}
+        {!inProgress && (
+          <DropdownMenuItem onSelect={resume}>
+            <RotateCcw /> Resume workout
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem variant="destructive" onSelect={() => setConfirmDelete(true)}>
+          <Trash2 /> Delete workout
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 
-      {!inProgress && workout.exercises.map((row) => card(row, { editable: false }))}
+  const currentTarget = current ? targets[current.exercise.id] : undefined;
+  const restNext = (() => {
+    if (!current) return null;
+    const remaining = (currentTarget?.sets ?? 0) - current.sets.length;
+    if (remaining > 0 || !upNext[0]) {
+      const next = suggestWithProgression(current.sets, lastTime[current.exercise.id]?.sets, currentTarget, defaultUnit);
+      return {
+        label: currentTarget ? `Set ${current.sets.length + 1} of ${Math.max(currentTarget.sets, current.sets.length + 1)}` : `Set ${current.sets.length + 1}`,
+        detail: formatSet({ ...next, rpe: null }),
+        then: upNext[0]?.exercise.name,
+        action: 'Ready',
+        go: () => setRest(null),
+      };
+    }
+    return {
+      label: 'Next exercise',
+      detail: upNext[0].exercise.name,
+      action: 'Start',
+      go: () => {
+        setRest(null);
+        makeCurrent(upNext[0]!);
+      },
+    };
+  })();
+
+  return (
+    <div className="space-y-5">
+      {inProgress ? (
+        <header className="space-y-3 pt-4">
+          <div className="flex items-center justify-between gap-2">
+            <AppLink href="/" aria-label="Back to today" className="bg-card flex size-11 items-center justify-center rounded-full">
+              <X className="size-[18px]" />
+            </AppLink>
+            <p className="text-muted-foreground min-w-0 truncate text-sm font-semibold tabular-nums">
+              {current && workout.exercises.length > 0 && `Exercise ${workout.exercises.indexOf(current) + 1} of ${workout.exercises.length} · `}
+              {formatClock(now.getTime() - workout.startedAt.getTime())}
+              {workout.unsynced && ' · not synced'}
+            </p>
+            <div className="flex items-center gap-2">
+              {current && (
+                <SwapSheet
+                  workoutId={workout.id}
+                  row={current}
+                  weekday={weekday}
+                  exercises={exercises}
+                  inWorkout={new Set(workout.exercises.map((e) => e.exercise.id))}
+                  onLater={upNext[0] ? () => makeCurrent(upNext[0]!) : undefined}
+                />
+              )}
+              {menu}
+            </div>
+          </div>
+          {segments > 1 && (
+            <div className="flex gap-[3px]" role="progressbar" aria-label="Sets done" aria-valuemin={0} aria-valuemax={segments} aria-valuenow={allSets.length}>
+              {Array.from({ length: segments }, (_, i) => (
+                <div
+                  key={i}
+                  className={cn('h-1 flex-1 rounded-full', i < allSets.length ? 'bg-chalk' : i === allSets.length ? 'bg-primary' : 'bg-border')}
+                />
+              ))}
+            </div>
+          )}
+        </header>
+      ) : (
+        <header className="flex items-center justify-between pt-4">
+          <AppLink href="/" aria-label="Back" className="bg-card flex size-11 items-center justify-center rounded-full">
+            <ArrowLeft className="size-[18px]" />
+          </AppLink>
+          <p className="text-muted-foreground text-sm font-semibold">
+            <LocalTime date={workout.startedAt} format="day" /> · <LocalTime date={workout.startedAt} format="time" />
+            {workout.unsynced && ' · not synced'}
+          </p>
+          {menu}
+        </header>
+      )}
+
+      {!inProgress && (
+        <>
+          <WorkoutReceipt workout={workout} dayTitle={dayTitle} lastTime={lastTime} targets={targets} />
+          {workout.endedAt && allSets.length > 0 && (
+            <p className="text-muted-foreground text-sm">
+              {formatDuration(workout.endedAt.getTime() - workout.startedAt.getTime())} · {allSets.length} sets
+              {volume > 0 ? ` · ${formatNumber(volume, 0)} ${defaultUnit} lifted` : ''}. Tap a set to fix it.
+            </p>
+          )}
+          {workout.exercises.map((row) => card(row, { editable: false }))}
+        </>
+      )}
 
       {inProgress && (
         <>
           {current ? (
-            <section aria-label="Now" className="space-y-2">
-              <SectionLabel>Now</SectionLabel>
-              {card(current, { editable: true })}
-              {upNext[0] && (
+            <section aria-label="Now" className="space-y-4">
+              <div className="space-y-1.5">
+                <p className="text-muted-foreground text-xs font-bold tracking-[0.12em] uppercase">
+                  {[current.exercise.muscleGroup, currentTarget && `Target ${formatTarget(currentTarget)}`].filter(Boolean).join(' · ') || 'Now'}
+                </p>
+                <h1 className="font-heading text-[44px] leading-[0.95] font-extrabold uppercase">
+                  <AppLink href={`/exercise?id=${current.exercise.id}`}>{current.exercise.name}</AppLink>
+                </h1>
+              </div>
+              {rest && restNext ? (
+                <RestTimer
+                  rest={rest}
+                  set={restSet}
+                  setNumber={restRow && restSet ? restRow.sets.indexOf(restSet) + 1 : 0}
+                  next={restNext}
+                  onChange={setRest}
+                  onDone={restNext.go}
+                />
+              ) : (
+                <SetLogger
+                  row={current}
+                  lastTime={lastTime[current.exercise.id]}
+                  defaultUnit={defaultUnit}
+                  target={currentTarget}
+                  onLogged={(setId) =>
+                    setRest({ setId, endsAt: Date.now() + DEFAULT_REST_SEC * 1000, totalSec: DEFAULT_REST_SEC })
+                  }
+                />
+              )}
+              {!rest && upNext[0] && (
                 <NextButton
                   name={upNext[0].exercise.name}
                   // Stands out once the planned sets are done.
-                  ready={current.sets.length > 0 && current.sets.length >= (targets[current.exercise.id]?.sets ?? Infinity)}
+                  ready={current.sets.length > 0 && current.sets.length >= (currentTarget?.sets ?? Infinity)}
                   disabled={pending}
                   onClick={() => makeCurrent(upNext[0]!)}
                 />
               )}
             </section>
           ) : (
-            workout.exercises.length > 0 && (
-              <p className="bg-muted/50 rounded-xl p-4 text-sm">
-                Tap <span className="font-medium">Start</span> on the exercise you’re doing first. The order you do
-                them in is saved, so you can see later how one exercise affects the next.
-              </p>
-            )
+            <p className="bg-card rounded-xl p-4 text-sm">
+              {workout.exercises.length > 0
+                ? 'All planned exercises have sets. Add another below, or finish the workout.'
+                : 'Add your first exercise to start logging.'}
+            </p>
           )}
 
           {upNext.length > 0 && (
             <section aria-label="Up next" className="space-y-2">
               <SectionLabel>Up next · {upNext.length}</SectionLabel>
-              <ul className="bg-card divide-y rounded-xl border" aria-busy={pending}>
+              <ul className="bg-card divide-y rounded-xl" aria-busy={pending}>
                 {upNext.map((row) => (
                   <UpNextRow
                     key={row.id}
@@ -260,8 +376,14 @@ export function WorkoutEditor({
       <NotesField workoutId={workout.id} initial={workout.notes} />
 
       {inProgress && (
-        <Button size="lg" className="h-12 w-full text-base" onClick={finish} disabled={pending}>
-          <Check /> Finish workout
+        <Button
+          size="lg"
+          variant={upNext.length === 0 && !current ? 'default' : 'secondary'}
+          className="font-heading h-14 w-full rounded-2xl text-2xl font-extrabold uppercase"
+          onClick={finish}
+          disabled={pending}
+        >
+          <Check className="size-6" strokeWidth={3} /> Finish workout
         </Button>
       )}
 
@@ -300,7 +422,7 @@ function NextButton({
     <Button
       variant={ready ? 'default' : 'outline'}
       size="lg"
-      className="h-12 w-full justify-between text-base"
+      className="h-13 w-full justify-between rounded-2xl text-base"
       disabled={disabled}
       onClick={onClick}
     >
@@ -312,8 +434,17 @@ function NextButton({
   );
 }
 
+/** Elapsed time as "4:12" or "1:04:12". */
+function formatClock(ms: number): string {
+  const total = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const sec = String(total % 60).padStart(2, '0');
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+}
+
 function SectionLabel({ children }: { children: ReactNode }) {
-  return <h2 className="text-muted-foreground text-xs font-medium tracking-wide uppercase">{children}</h2>;
+  return <h2 className="text-muted-foreground font-sans text-xs font-bold tracking-[0.12em] uppercase">{children}</h2>;
 }
 
 /** An exercise not started yet: its target and last time, and a button to start it. */

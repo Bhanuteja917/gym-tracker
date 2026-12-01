@@ -3,8 +3,10 @@ import type { Metadata, Viewport } from 'next';
 import { ServiceWorker } from '@/components/service-worker';
 import { Toaster } from '@/components/ui/sonner';
 
-import '@fontsource-variable/inter';
-import '@fontsource-variable/space-grotesk';
+import '@fontsource-variable/big-shoulders';
+import '@fontsource/barlow/500.css';
+import '@fontsource/barlow/600.css';
+import '@fontsource/barlow/700.css';
 
 import './globals.css';
 
@@ -24,7 +26,7 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
-  themeColor: '#0b1a13',
+  themeColor: '#101010',
   colorScheme: 'dark',
 };
 
