@@ -1,16 +1,16 @@
 'use client';
 
-import { CalendarDays, Dumbbell, History, ListChecks, Settings } from 'lucide-react';
+import { CalendarDays, Dumbbell, History, ListChecks, TrendingUp } from 'lucide-react';
 
 import { AppLink } from '@/local/router';
 import { cn } from '@/lib/utils';
 
 const TABS = [
-  { href: '/', label: 'Workout', icon: Dumbbell, match: (p: string) => p === '/' || p === '/workout' },
+  { href: '/', label: 'Today', icon: Dumbbell, match: (p: string) => p === '/' || p === '/workout' || p === '/settings' || p === '/admin' },
   { href: '/plan', label: 'Plan', icon: CalendarDays, match: (p: string) => p.startsWith('/plan') },
+  { href: '/progress', label: 'Progress', icon: TrendingUp, match: (p: string) => p.startsWith('/progress') },
   { href: '/history', label: 'History', icon: History, match: (p: string) => p === '/history' },
   { href: '/exercises', label: 'Exercises', icon: ListChecks, match: (p: string) => p.startsWith('/exercise') },
-  { href: '/settings', label: 'Settings', icon: Settings, match: (p: string) => p === '/settings' || p === '/admin' },
 ];
 
 /** The tab bar; until the URL is known (prerendered shell) no tab is highlighted. */

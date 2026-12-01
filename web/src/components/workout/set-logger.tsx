@@ -54,15 +54,16 @@ export function SetLogger({
       <SetChips row={row} target={target} onEdit={setEditing} />
       {detailed ? (
         <SetForm
-          key={row.sets.length}
+          key={`${row.sets.length}-${lastTime ? 'last' : 'none'}`}
           initial={suggestion}
           submitLabel={`Log set ${row.sets.length + 1}`}
           onSubmit={log}
         />
       ) : (
         <QuickSet
-          // Remount after each logged set so it pre-fills the next one.
-          key={row.sets.length}
+          // Remount after each logged set so it pre-fills the next one, and when
+          // last time's sets arrive (they load just after a new workout opens).
+          key={`${row.sets.length}-${lastTime ? 'last' : 'none'}`}
           initial={suggestion}
           hint={hintFor(suggestion.progressedFrom, suggestion.unit, lastTime)}
           repRange={target ? parseRepRange(target.reps) : null}

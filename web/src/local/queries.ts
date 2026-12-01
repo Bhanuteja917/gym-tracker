@@ -15,7 +15,9 @@ import type {
   LocalWorkoutExercise,
 } from './db';
 import { getMeta, getSettings, pickActivePlan } from './db';
-import { dayKey, type DayKey } from '@/lib/dot-grid';
+import { dayKey, type DayKey, parseDayKey } from '@/lib/dot-grid';
+import type { PaceData } from '@/lib/pace';
+import { resolveDay, type Today, weekOf } from '@/lib/today';
 import type { WeightUnit } from '@/lib/units';
 
 export type SetRow = LocalSet;
@@ -284,3 +286,70 @@ export async function getDayOverride(db: GymDB, day: DayKey): Promise<LocalDayOv
   return (await db.dayOverrides.where('day').equals(day).first()) ?? null;
 }
 
+
+// ---- Today ----
+
+export type TodayView = {
+  plan: LocalPlan | null;
+  today: Today;
+  /** This date's swap, if any. */
+  override: LocalDayOverride | null;
+  /** Monday–Sunday: each date and what it is. */
+  week: { day: DayKey; today: Today; done: boolean }[];
+};
+
+/** What today is in the plan, after swaps, and the same for each day of this week. */
+export async function getToday(db: GymDB, now: Date): Promise<TodayView> {
+  const plan = pickActivePlan(await db.plans.toArray()) ?? null;
+  const dates = weekOf(now);
+  const overrides = await db.dayOverrides.where('day').anyOf(dates).toArray();
+  // Rolling plans continue from the last finished workout that followed this plan.
+  const finished = (await db.workouts.orderBy('startedAt').reverse().toArray()).filter((w) => w.endedAt !== null);
+  const last = plan ? finished.find((w) => w.planId === plan.id && w.planDayId) : undefined;
+  const doneDays = new Set(finished.map((w) => dayKey(w.startedAt)));
+  const resolve = (date: Date) => resolveDay(plan, date, overrides, last?.planDayId ?? null);
+  const todayKey = dayKey(now);
+  // A rolling plan can be trained any day; the week strip shows the weekdays it suggests.
+  const suggested = plan?.mode === 'rolling' ? { ...plan, mode: 'weekdays' as const } : plan;
+  return {
+    plan,
+    today: resolve(now),
+    override: overrides.find((o) => o.day === todayKey) ?? null,
+    week: dates.map((d) => ({
+      day: d,
+      today: d === todayKey ? resolve(now) : resolveDay(suggested, parseDayKey(d)!, overrides, null),
+      done: doneDays.has(d),
+    })),
+  };
+}
+
+// ---- Pace ----
+
+/** Everything pace goals are measured from (lib/pace.ts). */
+export async function getPaceData(db: GymDB): Promise<PaceData> {
+  const [workouts, rows, sets, exercises, bodyweights] = await Promise.all([
+    db.workouts.toArray(),
+    db.workoutExercises.toArray(),
+    db.sets.toArray(),
+    db.exercises.toArray(),
+    db.bodyweights.toArray(),
+  ]);
+  const exerciseOf = new Map(rows.map((r) => [r.id, r.exerciseId]));
+  const groupOf = new Map(exercises.map((e) => [e.id, e.muscleGroup]));
+  const workoutOf = new Map(rows.map((r) => [r.id, r.workoutId]));
+  const setCount = new Map<string, number>();
+  for (const s of sets) {
+    const w = workoutOf.get(s.workoutExerciseId);
+    if (w) setCount.set(w, (setCount.get(w) ?? 0) + 1);
+  }
+  return {
+    sets: sets.flatMap((s) => {
+      const exerciseId = exerciseOf.get(s.workoutExerciseId);
+      return exerciseId
+        ? [{ completedAt: s.completedAt, exerciseId, muscleGroup: groupOf.get(exerciseId) ?? null, weight: s.weight, unit: s.unit, reps: s.reps }]
+        : [];
+    }),
+    workouts: workouts.filter((w) => w.endedAt !== null).map((w) => ({ startedAt: w.startedAt, setCount: setCount.get(w.id) ?? 0 })),
+    bodyweights,
+  };
+}

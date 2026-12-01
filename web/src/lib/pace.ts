@@ -153,3 +153,76 @@ export function weeklySessions(workouts: readonly { startedAt: Date; setCount: n
 export function latest(weekly: Weekly): number | undefined {
   return [...weekly.values()].at(-1);
 }
+
+// ---- A goal's numbers from the logs ----
+
+export type PaceData = {
+  /** Every logged set, with its exercise and that exercise's muscle group. */
+  sets: readonly {
+    completedAt: Date;
+    exerciseId: string;
+    muscleGroup: string | null;
+    weight: number | null;
+    unit: WeightUnit;
+    reps: number | null;
+  }[];
+  /** Finished workouts and how many sets each logged. */
+  workouts: readonly { startedAt: Date; setCount: number }[];
+  bodyweights: readonly { measuredAt: Date; weight: number; unit: WeightUnit }[];
+};
+
+type GoalRef = GoalLike & { exerciseId: string | null; muscleGroup: string | null };
+
+const weightUnit = (unit: GoalUnit): WeightUnit => (unit === 'lb' ? 'lb' : 'kg');
+
+/** Logs in the 7 days up to `now`: a week that doesn't reset to zero on Monday. */
+function lastSevenDays<T>(rows: readonly T[], dateOf: (r: T) => Date, now: Date): T[] {
+  const from = now.getTime() - WEEK_MS;
+  return rows.filter((r) => dateOf(r).getTime() > from && dateOf(r).getTime() <= now.getTime());
+}
+
+/**
+ * Where the user is now, in the goal's unit: the latest week's top working
+ * weight or average weigh-in, or the sets / sessions of the last 7 days.
+ * Null when nothing has been logged for it yet.
+ */
+export function currentValue(goal: GoalRef, data: PaceData, now = new Date()): number | null {
+  switch (goal.kind) {
+    case 'lift':
+      return latest(weeklyTopWeight(data.sets.filter((s) => s.exerciseId === goal.exerciseId), weightUnit(goal.unit))) ?? null;
+    case 'bodyweight':
+      return latest(weeklyBodyweight(data.bodyweights, weightUnit(goal.unit))) ?? null;
+    case 'volume': {
+      const group = goal.muscleGroup?.trim().toLowerCase();
+      return lastSevenDays(data.sets, (s) => s.completedAt, now).filter((s) => s.muscleGroup?.trim().toLowerCase() === group)
+        .length;
+    }
+    case 'habit':
+      return lastSevenDays(data.workouts, (w) => w.startedAt, now).filter((w) => w.setCount > 0).length;
+  }
+}
+
+/** Weekly values since the goal started, for a chart. */
+export function goalSeries(goal: GoalRef, data: PaceData, now = new Date()): { date: Date; value: number }[] {
+  const since = weekStart(goal.startDate).getTime();
+  let weekly: Weekly;
+  switch (goal.kind) {
+    case 'lift':
+      weekly = weeklyTopWeight(data.sets.filter((s) => s.exerciseId === goal.exerciseId), weightUnit(goal.unit));
+      break;
+    case 'bodyweight':
+      weekly = weeklyBodyweight(data.bodyweights, weightUnit(goal.unit));
+      break;
+    case 'volume':
+      weekly = weeklySetsFor(data.sets, goal.muscleGroup ?? '');
+      break;
+    case 'habit':
+      weekly = weeklySessions(data.workouts);
+      break;
+  }
+  // Counts for the week in progress are partial, so they'd always look like a drop.
+  const current = goal.kind === 'volume' || goal.kind === 'habit' ? weekStart(now).getTime() : Infinity;
+  return [...weekly]
+    .filter(([week]) => week >= since && week < current)
+    .map(([week, value]) => ({ date: new Date(week), value }));
+}

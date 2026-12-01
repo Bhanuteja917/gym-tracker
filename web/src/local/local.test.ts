@@ -15,7 +15,7 @@ import { PLAN_TEMPLATES } from '@/lib/plan-templates';
 import { applyPullPage } from './apply';
 import { getSettings, GymDB, setMeta } from './db';
 import * as local from './mutations';
-import { getActivePlan, getCurrentExerciseId, getDayOverride, getExerciseOrderHistory, getGymDays, listGoals } from './queries';
+import { getActivePlan, getCurrentExerciseId, getDayOverride, getExerciseOrderHistory, getGymDays, getToday, listGoals } from './queries';
 import { discardFailed, nextBatch, retryFailed, SyncEngine, type SyncTransport } from './sync-engine';
 
 const set = (weight: number | null, reps: number | null, durationSec: number | null = null) => ({
@@ -626,6 +626,40 @@ describe.skipIf(!hasTestDb)('plans, goals and pace data', () => {
     await a.engine.sync();
     await b.engine.sync();
     expect(await b.db.goals.get(goalId)).toBeUndefined();
+  });
+
+  it('saves a plan from the builder, keeps the old one as a template, and follows swaps on Today', async () => {
+    const user = await createUser();
+    const { db, engine } = device(user.id);
+    const bench = await local.createExercise(db, { name: 'Bench', muscleGroup: 'Chest', videoUrl: null });
+    const squat = await local.createExercise(db, { name: 'Squat', muscleGroup: 'Quads', videoUrl: null });
+    await local.updatePlanDay(db, 'mon', { title: 'Old', items: [{ exerciseId: bench, sets: 3, reps: '5' }] });
+    const old = (await getActivePlan(db))!;
+    const item = (exerciseId: string) => ({
+      id: crypto.randomUUID(), exerciseId, sets: 3, repMin: 8, repMax: 12, durationSec: null, note: null, restSec: 120, goalId: null,
+    });
+    const days = [
+      { id: crypto.randomUUID(), weekday: 'mon' as const, title: 'Upper', items: [item(bench)] },
+      { id: crypto.randomUUID(), weekday: 'thu' as const, title: 'Lower', items: [item(squat)] },
+    ];
+    const id = await local.savePlanFromBuilder(db, { name: 'Upper · Lower', mode: 'weekdays', days });
+    expect((await getActivePlan(db))?.id).toBe(id);
+    expect((await db.plans.get(old.id))?.active).toBe(false);
+    expect((await getSettings(db)).planTemplates.map((t) => t.id)).toEqual([old.id]);
+    await expect(
+      local.savePlanFromBuilder(db, { name: 'Bad', mode: 'weekdays', days: [days[0]!, { ...days[1]!, weekday: 'mon' }] }),
+    ).rejects.toThrow(/weekday/);
+
+    const monday = new Date(2026, 10, 30, 9);
+    expect((await getToday(db, monday)).today).toMatchObject({ kind: 'train', day: { title: 'Upper' } });
+    await local.setDayOverride(db, '2026-11-30', 'trade', days[1]!.id);
+    const view = await getToday(db, monday);
+    expect(view.today).toMatchObject({ kind: 'train', source: 'traded', day: { title: 'Lower' } });
+    expect(view.week.find((d) => d.day === '2026-12-03')?.today).toMatchObject({ day: { title: 'Upper' } });
+
+    await engine.sync();
+    const rows = await prisma.plan.findMany({ where: { userId: user.id, deletedAt: null } });
+    expect(rows.filter((r) => r.active).map((r) => r.id)).toEqual([id]);
   });
 });
 

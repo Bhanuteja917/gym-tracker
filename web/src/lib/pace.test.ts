@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  currentValue,
   expectedValue,
+  goalSeries,
   type GoalLike,
   latest,
   paceStatus,
@@ -104,5 +106,42 @@ describe('pace', () => {
       { startedAt: weeksLater(0.4), setCount: 9 },
     ]);
     expect(latest(sessions)).toBe(2);
+  });
+});
+
+describe('a goal’s current value', () => {
+  const now = weeksLater(3);
+  const data = {
+    sets: [
+      { completedAt: weeksLater(1), exerciseId: 'bench', muscleGroup: 'Chest', weight: 40, unit: 'kg' as const, reps: 10 },
+      { completedAt: weeksLater(2.9), exerciseId: 'bench', muscleGroup: 'Chest', weight: 42.5, unit: 'kg' as const, reps: 8 },
+      { completedAt: weeksLater(2.95), exerciseId: 'fly', muscleGroup: 'chest', weight: 10, unit: 'kg' as const, reps: 12 },
+    ],
+    workouts: [
+      { startedAt: weeksLater(2.5), setCount: 0 },
+      { startedAt: weeksLater(2.9), setCount: 2 },
+      { startedAt: weeksLater(1), setCount: 1 },
+    ],
+    bodyweights: [{ measuredAt: weeksLater(2), weight: 59, unit: 'kg' as const }],
+  };
+  const goal = (kind: GoalLike['kind'], extra: object = {}) => ({
+    ...bodyweight,
+    kind,
+    exerciseId: null,
+    muscleGroup: null,
+    ...extra,
+  });
+
+  it('reads each kind from the logs', () => {
+    expect(currentValue(goal('lift', { exerciseId: 'bench' }), data, now)).toBe(42.5);
+    expect(currentValue(goal('lift', { exerciseId: 'squat' }), data, now)).toBeNull();
+    expect(currentValue(goal('bodyweight'), data, now)).toBe(59);
+    expect(currentValue(goal('volume', { muscleGroup: 'Chest' }), data, now)).toBe(2);
+    expect(currentValue(goal('habit', { unit: 'sessions' }), data, now)).toBe(1);
+  });
+
+  it('charts weekly values since the goal started', () => {
+    const series = goalSeries(goal('lift', { exerciseId: 'bench' }), data);
+    expect(series.map((p) => p.value)).toEqual([40, 42.5]);
   });
 });

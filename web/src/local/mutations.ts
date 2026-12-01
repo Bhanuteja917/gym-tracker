@@ -17,7 +17,7 @@ import {
   type Weekday,
 } from '@/lib/plan';
 import { type GoalKind, type GoalStatus, type GoalUnit, type Pace, presetRate } from '@/lib/pace';
-import { daysToWeekly, weeklyToDays } from '@/lib/plan-doc';
+import { daysToWeekly, planDaysSchema, weeklyToDays } from '@/lib/plan-doc';
 import type { WeeklyPlan } from '@/lib/plan';
 import type { Settings } from '@/lib/settings';
 import { goalDataSchema } from '@/lib/sync-protocol';
@@ -463,6 +463,31 @@ async function saveWeek(db: GymDB, week: WeeklyPlan): Promise<void> {
   const active = pickActivePlan(await db.plans.toArray());
   if (active) await savePlan(db, { ...active, days: weeklyToDays(week, active.days) });
   else await savePlan(db, newPlan(ACTIVE_PLAN_NAME, true, week));
+}
+
+/**
+ * Saves a plan made in the builder and makes it the active one; the plan that
+ * was active becomes a template. With `id`, replaces that plan's days instead.
+ */
+export async function savePlanFromBuilder(
+  db: GymDB,
+  input: { name: string; mode: LocalPlan['mode']; days: LocalPlan['days'] },
+  id?: string,
+): Promise<string> {
+  const parsed = planDaysSchema.safeParse(input.days);
+  if (!parsed.success) throw new LocalError(firstError(parsed.error));
+  const name = input.name.trim() || ACTIVE_PLAN_NAME;
+  return db.transaction('rw', ALL(db), async () => {
+    const existing = id ? await mustGet(db.plans.get(id), 'Plan') : undefined;
+    const plan: LocalPlan = existing
+      ? { ...existing, name, mode: input.mode, days: parsed.data, active: true }
+      : { id: newId(), version: 0, name, active: true, mode: input.mode, days: parsed.data, startedOn: new Date(), createdAt: new Date() };
+    for (const other of await db.plans.toArray()) {
+      if (other.active && other.id !== plan.id) await savePlan(db, { ...other, active: false });
+    }
+    await savePlan(db, plan);
+    return plan.id;
+  });
 }
 
 async function mustGetTemplate(db: GymDB, id: string): Promise<LocalPlan> {

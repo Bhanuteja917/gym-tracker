@@ -3,10 +3,8 @@ import type { Metadata, Viewport } from 'next';
 import { ServiceWorker } from '@/components/service-worker';
 import { Toaster } from '@/components/ui/sonner';
 
-import '@fontsource-variable/big-shoulders';
-import '@fontsource/barlow/500.css';
-import '@fontsource/barlow/600.css';
-import '@fontsource/barlow/700.css';
+import '@fontsource-variable/archivo/wdth.css';
+import '@fontsource-variable/jetbrains-mono';
 
 import './globals.css';
 
@@ -17,7 +15,7 @@ export const metadata: Metadata = {
   appleWebApp: {
     capable: true,
     title: 'SetStack',
-    statusBarStyle: 'black-translucent',
+    statusBarStyle: 'default',
   },
   formatDetection: { telephone: false },
 };
@@ -26,13 +24,13 @@ export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
-  themeColor: '#101010',
-  colorScheme: 'dark',
+  themeColor: '#f4f2ed',
+  colorScheme: 'light',
 };
 
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
-    <html lang="en" className="dark h-full antialiased">
+    <html lang="en" className="h-full antialiased">
       <body className="flex min-h-full flex-col">
         {children}
         <Toaster position="top-center" />

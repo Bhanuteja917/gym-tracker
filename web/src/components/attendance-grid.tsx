@@ -84,7 +84,7 @@ export function AttendanceGrid() {
         </div>
         {gymDays.has(todayKey) ? (
           <span className="text-muted-foreground inline-flex h-8 items-center gap-1 text-sm">
-            <Check className="size-4 text-emerald-600" /> Today
+            <Check className="size-4 text-primary" /> Today
           </span>
         ) : (
           <Button size="sm" variant="outline" onClick={() => run((db) => markGymDay(db, todayKey), 'Marked today')}>
@@ -133,7 +133,7 @@ export function AttendanceGrid() {
                       data-gym={gymDays.has(day.key) || undefined}
                       className={cn(
                         'size-[70%] rounded-full',
-                        gymDays.has(day.key) ? 'bg-emerald-500' : 'bg-muted-foreground/20',
+                        gymDays.has(day.key) ? 'bg-primary' : 'bg-muted-foreground/20',
                         day.future && 'opacity-40',
                         day.today && 'ring-foreground ring-[1.5px]',
                       )}

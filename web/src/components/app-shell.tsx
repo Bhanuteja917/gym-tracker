@@ -15,17 +15,20 @@ import { LocalDataProvider, useBoot } from '@/local/provider';
 import { useLocation } from '@/local/router';
 import { ExerciseScreen } from '@/screens/exercise-screen';
 import { ExercisesScreen } from '@/screens/exercises-screen';
+import { GoalScreen } from '@/screens/goal-screen';
 import { HistoryScreen } from '@/screens/history-screen';
 import { HomeScreen } from '@/screens/home-screen';
+import { PlanBuilderScreen } from '@/screens/plan-builder-screen';
 import { PlanDayScreen } from '@/screens/plan-day-screen';
 import { PlanScreen } from '@/screens/plan-screen';
 import { PlanTemplateScreen } from '@/screens/plan-template-screen';
+import { ProgressScreen } from '@/screens/progress-screen';
 import { SettingsScreen } from '@/screens/settings/settings-screen';
 import { AdminScreen } from '@/screens/admin-screen';
 import { WorkoutScreen } from '@/screens/workout-screen';
 
 const TITLES: Record<string, string> = {
-  '/': 'Workout',
+  '/': 'Today',
   '/workout': 'Workout',
   '/history': 'History',
   '/exercises': 'Exercises',
@@ -33,6 +36,9 @@ const TITLES: Record<string, string> = {
   '/plan': 'Plan',
   '/plan/day': 'Plan',
   '/plan/template': 'Template',
+  '/plan/new': 'Plan',
+  '/progress': 'Progress',
+  '/progress/new': 'Goal',
   '/settings': 'Settings',
   '/admin': 'Waitlist',
 };
@@ -116,6 +122,12 @@ function Screen({ pathname, params }: { pathname: string; params: URLSearchParam
       );
     case '/plan/template':
       return <PlanTemplateScreen key={id} id={id} />;
+    case '/plan/new':
+      return <PlanBuilderScreen key={id} id={id} />;
+    case '/progress':
+      return <ProgressScreen />;
+    case '/progress/new':
+      return <GoalScreen key={id} id={id} />;
     case '/settings':
       return <SettingsScreen />;
     case '/admin':
