@@ -1,12 +1,13 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 
-/* One dark theme (Forest): every `dark:` style always applies. */
+/* One dark theme (Chalk & Iron): every `dark:` style always applies. */
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
-  --font-sans: "Inter Variable", -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, sans-serif;
-  --font-heading: "Space Grotesk Variable", "Inter Variable", system-ui, sans-serif;
+  --font-sans: "Barlow", -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", Roboto, sans-serif;
+  /* Condensed, like gym signage: readable from the bench. */
+  --font-heading: "Big Shoulders Variable", "Barlow", system-ui, sans-serif;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -25,6 +26,8 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-chalk: var(--chalk);
+  --color-chalk-foreground: var(--chalk-foreground);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
@@ -37,32 +40,35 @@
 }
 
 :root {
-  /* Forest: SetStack's one theme, dark green with a mint accent. */
+  /* Chalk & Iron: near-black iron, chalk-white text, one safety-orange accent. */
   color-scheme: dark;
   --radius: 0.875rem;
-  --background: #0b1a13;
-  --foreground: #e8f3ec;
-  --card: #13281d;
-  --card-foreground: #e8f3ec;
-  --popover: #13281d;
-  --popover-foreground: #e8f3ec;
-  --primary: #7fe3b5;
-  --primary-foreground: #08140e;
-  --secondary: #1f3a2b;
-  --secondary-foreground: #e8f3ec;
-  --muted: #1a3226;
-  --muted-foreground: #93ae9f;
-  --accent: #1f3a2b;
-  --accent-foreground: #e8f3ec;
+  --background: #101010;
+  --foreground: #f1efe8;
+  --card: #1b1b1a;
+  --card-foreground: #f1efe8;
+  --popover: #1b1b1a;
+  --popover-foreground: #f1efe8;
+  --primary: #ff6b2c;
+  --primary-foreground: #101010;
+  --secondary: #2a2a28;
+  --secondary-foreground: #f1efe8;
+  --muted: #232321;
+  --muted-foreground: #a3a19a;
+  --accent: #2a2a28;
+  --accent-foreground: #f1efe8;
   --destructive: #ff8a7a;
-  --border: #1f3a2b;
-  --input: #2a4a38;
-  --ring: #7fe3b5;
-  --chart-1: #7fe3b5;
-  --chart-2: #5cd6f3;
+  --border: #2c2c2a;
+  --input: #3a3a38;
+  --ring: #ff6b2c;
+  /* Chalk: the done/filled state, distinct from the orange "now". */
+  --chalk: #f1efe8;
+  --chalk-foreground: #101010;
+  --chart-1: #ff6b2c;
+  --chart-2: #5cb8f3;
   --chart-3: #f3c95c;
   --chart-4: #b79cf5;
-  --chart-5: #f59c7a;
+  --chart-5: #7fe3b5;
 }
 
 @layer base {
@@ -87,6 +93,7 @@
   h1,
   h2 {
     font-family: var(--font-heading);
-    letter-spacing: -0.01em;
+    font-weight: 800;
+    letter-spacing: 0;
   }
 }

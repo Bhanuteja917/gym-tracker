@@ -10,6 +10,7 @@ import { Logo } from '@/components/logo';
 import { Button } from '@/components/ui/button';
 import { Spinner } from '@/components/ui/spinner';
 import { authClient } from '@/lib/auth-client';
+import { cn } from '@/lib/utils';
 import { LocalDataProvider, useBoot } from '@/local/provider';
 import { useLocation } from '@/local/router';
 import { ExerciseScreen } from '@/screens/exercise-screen';
@@ -76,10 +77,16 @@ function Shell() {
   return (
     <>
       {state.status === 'ready' && <SyncStatus />}
-      <main className="mx-auto w-full max-w-lg flex-1 px-4 pt-[env(safe-area-inset-top)] pb-[calc(env(safe-area-inset-bottom)+5rem)]">
+      <main
+        className={cn(
+          'mx-auto w-full max-w-lg flex-1 px-4 pt-[env(safe-area-inset-top)]',
+          pathname === '/workout' ? 'pb-[calc(env(safe-area-inset-bottom)+1.5rem)]' : 'pb-[calc(env(safe-area-inset-bottom)+5rem)]',
+        )}
+      >
         {content}
       </main>
-      <TabBar pathname={pathname} />
+      {/* The workout screen is a focus mode with its own way back; no tabs to mis-tap mid-set. */}
+      {pathname !== '/workout' && <TabBar pathname={pathname} />}
     </>
   );
 }

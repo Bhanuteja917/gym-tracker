@@ -38,14 +38,14 @@ const escape = (s: string) =>
 /** A short message in the app's Forest colours with one button. */
 function message(to: string, subject: string, lines: string[], action: { label: string; url: string }): Email {
   const text = [...lines, '', `${action.label}: ${action.url}`, '', '— SetStack'].join('\n');
-  const html = `<!doctype html><html><body style="margin:0;background:#0b1a13;padding:32px 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#e8f3ec">
+  const html = `<!doctype html><html><body style="margin:0;background:#101010;padding:32px 16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#f1efe8">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:440px;background:#13281d;border:1px solid #1f3a2b;border-radius:20px">
 <tr><td style="padding:28px 24px">
 <p style="margin:0 0 20px;font-size:17px;font-weight:700;letter-spacing:-0.2px">SetStack</p>
 <h1 style="margin:0 0 12px;font-size:24px;line-height:1.2">${escape(subject)}</h1>
 ${lines.map((l) => `<p style="margin:0 0 12px;font-size:15px;line-height:1.5;color:#c7d6cd">${escape(l)}</p>`).join('')}
-<p style="margin:24px 0 8px"><a href="${escape(action.url)}" style="display:inline-block;background:#7fe3b5;color:#08140e;text-decoration:none;font-weight:700;font-size:16px;padding:14px 22px;border-radius:14px">${escape(action.label)}</a></p>
+<p style="margin:24px 0 8px"><a href="${escape(action.url)}" style="display:inline-block;background:#ff6b2c;color:#101010;text-decoration:none;font-weight:700;font-size:16px;padding:14px 22px;border-radius:14px">${escape(action.label)}</a></p>
 <p style="margin:16px 0 0;font-size:12px;line-height:1.5;color:#93ae9f">Or open this link: ${escape(action.url)}</p>
 </td></tr></table></td></tr></table></body></html>`;
   return { to, subject, text, html };
