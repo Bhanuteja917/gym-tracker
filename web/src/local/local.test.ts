@@ -13,9 +13,9 @@ import { EMPTY_PLAN } from '@/lib/plan';
 import { PLAN_TEMPLATES } from '@/lib/plan-templates';
 
 import { applyPullPage } from './apply';
-import { getSettings, GymDB } from './db';
+import { getSettings, GymDB, setMeta } from './db';
 import * as local from './mutations';
-import { getCurrentExerciseId, getExerciseOrderHistory, getGymDays } from './queries';
+import { getActivePlan, getCurrentExerciseId, getDayOverride, getExerciseOrderHistory, getGymDays, listGoals } from './queries';
 import { discardFailed, nextBatch, retryFailed, SyncEngine, type SyncTransport } from './sync-engine';
 
 const set = (weight: number | null, reps: number | null, durationSec: number | null = null) => ({
@@ -537,3 +537,95 @@ describe.skipIf(!hasTestDb)('offline logging and sync', () => {
     expect(reordered.map((r) => r.exerciseId)).toEqual([bench, press, row]);
   });
 });
+
+describe.skipIf(!hasTestDb)('plans, goals and pace data', () => {
+  beforeEach(resetDb);
+
+  it('moves a device from the old settings plan onto plan rows', async () => {
+    const user = await createUser();
+    const a = device(user.id);
+    const squat = await local.createExercise(a.db, { name: 'Squat', muscleGroup: null, videoUrl: null });
+    await a.engine.sync();
+    const week = { ...EMPTY_PLAN, mon: { title: 'Legs', items: [{ exerciseId: squat, sets: 3, reps: '5' }] } };
+    // What an older app left behind: the plan in the user columns and in the device's settings.
+    await prisma.user.update({ where: { id: user.id }, data: { weeklyPlan: week } });
+    await setMeta(a.db, 'weeklyPlan', week);
+
+    // Before the first pull the old copy still shows, so the week isn't empty.
+    expect((await getSettings(a.db)).weeklyPlan).toEqual(week);
+    expect(await getActivePlan(a.db)).toBeNull();
+
+    await a.engine.sync();
+    const plan = await getActivePlan(a.db);
+    expect(plan?.days[0]).toMatchObject({ weekday: 'mon', title: 'Legs' });
+    expect(await a.db.meta.get('weeklyPlan')).toBeUndefined();
+    expect((await getSettings(a.db)).weeklyPlan).toEqual(week);
+
+    // Editing it changes that row, not a new one.
+    await local.updatePlanDay(a.db, 'mon', { title: 'Legs A', items: week.mon.items });
+    await a.engine.sync();
+    const rows = await prisma.plan.findMany({ where: { userId: user.id, deletedAt: null } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: plan!.id, active: true });
+  });
+
+  it('links a workout started from today’s plan to its plan day', async () => {
+    const user = await createUser();
+    const { db, engine } = device(user.id);
+    const bench = await local.createExercise(db, { name: 'Bench', muscleGroup: 'Chest', videoUrl: null });
+    await local.updatePlanDay(db, 'mon', { title: 'Upper', items: [{ exerciseId: bench, sets: 3, reps: '8–12' }] });
+    const plan = (await getActivePlan(db))!;
+    const workoutId = await local.startWorkout(db, new Date(2026, 10, 30, 18), [bench], {
+      planId: plan.id,
+      planDayId: plan.days[0]!.id,
+    });
+    await engine.sync();
+    const saved = await prisma.workout.findUniqueOrThrow({ where: { id: workoutId } });
+    expect(saved).toMatchObject({ planId: plan.id, planDayId: plan.days[0]!.id });
+  });
+
+  it('syncs goals, weigh-ins and day swaps between devices', async () => {
+    const user = await createUser();
+    const a = device(user.id);
+    const b = device(user.id);
+    const bench = await local.createExercise(a.db, { name: 'Bench', muscleGroup: 'Chest', videoUrl: null });
+    const goalId = await local.saveGoal(a.db, {
+      kind: 'lift',
+      exerciseId: bench,
+      startValue: 40,
+      targetValue: 60,
+      unit: 'kg',
+      pace: 'steady',
+    });
+    await local.saveGoal(a.db, { kind: 'bodyweight', startValue: 57.8, targetValue: 70, unit: 'kg', pace: 'steady' });
+    await expect(
+      local.saveGoal(a.db, { kind: 'volume', startValue: 8, targetValue: 14, unit: 'sets', pace: 'push' }),
+    ).rejects.toThrow(/missing/);
+    await local.logBodyweight(a.db, 59.2, 'kg', new Date(2026, 11, 1, 7));
+    await expect(local.logBodyweight(a.db, 0, 'kg')).rejects.toThrow(/between/);
+    await local.setDayOverride(a.db, '2026-12-03', 'borrow', 'day-thu');
+    await local.setDayOverride(a.db, '2026-12-03', 'rest');
+    await a.engine.sync();
+    await b.engine.sync();
+
+    const goals = await listGoals(b.db);
+    expect(goals.map((g) => g.kind).sort()).toEqual(['bodyweight', 'lift']);
+    expect(goals.find((g) => g.id === goalId)).toMatchObject({ ratePerWeek: 1.25, exerciseId: bench });
+    expect(await b.db.bodyweights.count()).toBe(1);
+    expect(await getDayOverride(b.db, '2026-12-03')).toMatchObject({ kind: 'rest', planDayId: null });
+    expect(await b.db.dayOverrides.count()).toBe(1);
+
+    // Changing the pace re-reads its rate; deleting reaches the other device.
+    await local.saveGoal(b.db, { kind: 'lift', exerciseId: bench, startValue: 40, targetValue: 60, unit: 'kg', pace: 'push' }, goalId);
+    await local.clearDayOverride(b.db, '2026-12-03');
+    await b.engine.sync();
+    await a.engine.sync();
+    expect((await a.db.goals.get(goalId))?.ratePerWeek).toBe(2.5);
+    expect(await getDayOverride(a.db, '2026-12-03')).toBeNull();
+    await local.deleteGoal(a.db, goalId);
+    await a.engine.sync();
+    await b.engine.sync();
+    expect(await b.db.goals.get(goalId)).toBeUndefined();
+  });
+});
+

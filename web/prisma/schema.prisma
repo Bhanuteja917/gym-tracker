@@ -25,9 +25,10 @@ model User {
   attendanceRange  String            @default("3m")
   /// Start of a fixed attendance window as YYYY-MM-DD; null = ending today.
   attendanceStart  String?
-  /// What to train each weekday (src/lib/plan.ts); null = no plan yet.
+  /// Legacy: the weekly plan before the `plan` table. Moved into `plan` rows on
+  /// the user's next sync (src/server/plans.ts), then cleared. Drop once empty.
   weeklyPlan       Json?
-  /// Weeks saved as templates (src/lib/plan.ts); null = none.
+  /// Legacy: saved weeks before the `plan` table; moved and cleared with weeklyPlan.
   planTemplates    Json?
   /// "active" can use the app; "waitlisted" signed up after the user cap was
   /// reached and waits for an admin (src/server/access.ts).
@@ -42,6 +43,10 @@ model User {
   workoutExercises WorkoutExercise[]
   sets             ExerciseSet[]
   syncMutations    SyncMutation[]
+  plans            Plan[]
+  goals            Goal[]
+  bodyweightLogs   BodyweightLog[]
+  dayOverrides     DayOverride[]
 
   @@unique([email])
   @@index([status, createdAt])
@@ -157,6 +162,7 @@ model Exercise {
   deletedAt   DateTime?
 
   workoutExercises WorkoutExercise[]
+  goals            Goal[]
 
   /// Names are unique per user, case-insensitively, among live exercises:
   /// enforced in src/server/sync.ts under the per-user write lock.
@@ -172,6 +178,11 @@ model Workout {
   startedAt DateTime
   endedAt   DateTime?
   notes     String?
+  /// The plan and plan day it followed; null = an empty workout, or logged before plans were rows.
+  planId    String?
+  plan      Plan?     @relation(fields: [planId], references: [id], onDelete: SetNull)
+  /// A day id inside that plan's `days`.
+  planDayId String?
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
   version   Int       @default(1)
@@ -235,6 +246,104 @@ model ExerciseSet {
   @@index([workoutExerciseId])
   @@index([userId, seq])
   @@map("exercise_set")
+}
+
+/// A training plan (src/lib/plan-doc.ts). One is active; the others are saved
+/// templates. Synced as one record: a plan is small and edited as a whole.
+model Plan {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name      String
+  active    Boolean   @default(false)
+  /// "weekdays": each day has a weekday. "rolling": days follow in order and a missed day slides.
+  mode      String    @default("weekdays")
+  /// [{ id, weekday, title, items: [{ id, exerciseId, sets, repMin, repMax, durationSec, note, restSec, goalId }] }]
+  days      Json
+  startedOn DateTime?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  version   Int       @default(1)
+  seq       BigInt    @default(0)
+  deletedAt DateTime?
+
+  workouts Workout[]
+
+  @@index([userId, seq])
+  @@map("plan")
+}
+
+/// A pace goal (src/lib/pace.ts): from startValue to targetValue at ratePerWeek.
+model Goal {
+  id          String    @id @default(uuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// "lift" | "bodyweight" | "volume" | "habit"
+  kind        String
+  /// For "lift".
+  exerciseId  String?
+  exercise    Exercise? @relation(fields: [exerciseId], references: [id], onDelete: Restrict)
+  /// For "volume"; matches Exercise.muscleGroup, ignoring case.
+  muscleGroup String?
+  startValue  Float
+  targetValue Float
+  /// "kg" | "lb" | "sets" | "sessions"
+  unit        String
+  startDate   DateTime
+  /// "gentle" | "steady" | "push": the preset picked.
+  pace        String
+  /// The rate the preset stood for when picked, so changing presets never moves old goals.
+  ratePerWeek Float
+  /// "active" | "reached" | "paused"
+  status      String    @default("active")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  version     Int       @default(1)
+  seq         BigInt    @default(0)
+  deletedAt   DateTime?
+
+  @@index([userId, seq])
+  @@map("goal")
+}
+
+/// One weigh-in. Pace uses each week's average, not single days.
+model BodyweightLog {
+  id         String     @id @default(uuid())
+  userId     String
+  user       User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  measuredAt DateTime
+  weight     Float
+  unit       WeightUnit
+  createdAt  DateTime   @default(now())
+  updatedAt  DateTime   @updatedAt
+  version    Int        @default(1)
+  seq        BigInt     @default(0)
+  deletedAt  DateTime?
+
+  @@index([userId, measuredAt(sort: Desc)])
+  @@index([userId, seq])
+  @@map("bodyweight_log")
+}
+
+/// "Swap day" for one date without editing the plan.
+model DayOverride {
+  id        String    @id @default(uuid())
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// YYYY-MM-DD in the user's time zone.
+  day       String
+  /// "borrow": do planDayId today. "trade": swap today with planDayId this week. "rest": skip today.
+  kind      String
+  /// A day id inside the active plan's `days`.
+  planDayId String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  version   Int       @default(1)
+  seq       BigInt    @default(0)
+  deletedAt DateTime?
+
+  @@index([userId, seq])
+  @@map("day_override")
 }
 
 /// Mutations already applied by /api/sync/push, so a retried push is answered

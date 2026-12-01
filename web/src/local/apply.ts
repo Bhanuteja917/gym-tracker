@@ -6,7 +6,11 @@
 import type {
   MutationResult,
   PullResponse,
+  WireBodyweight,
+  WireDayOverride,
   WireExercise,
+  WireGoal,
+  WirePlan,
   WireRow,
   WireSet,
   WireSettings,
@@ -19,7 +23,19 @@ import { toSettings } from '@/lib/settings';
 import { type GymDB, type OutboxEntry, setMeta, storeSettings } from './db';
 import { entriesFor, fromWire, type SyncedEntity, TABLE_OF } from './outbox';
 
-const tables = (db: GymDB) => [db.exercises, db.workouts, db.workoutExercises, db.sets, db.outbox, db.conflicts, db.meta];
+const tables = (db: GymDB) => [
+  db.exercises,
+  db.workouts,
+  db.workoutExercises,
+  db.sets,
+  db.plans,
+  db.goals,
+  db.bodyweights,
+  db.dayOverrides,
+  db.outbox,
+  db.conflicts,
+  db.meta,
+];
 
 async function queuedKeys(db: GymDB): Promise<Set<string>> {
   return new Set((await db.outbox.toArray()).map((e) => `${e.entity}:${e.entityId}`));
@@ -40,6 +56,14 @@ async function putServerRow(db: GymDB, entity: SyncedEntity, row: WireRow): Prom
       return void (await db.workoutExercises.put(fromWire.workoutExercise(row as WireWorkoutExercise)));
     case 'set':
       return void (await db.sets.put(fromWire.set(row as WireSet)));
+    case 'plan':
+      return void (await db.plans.put(fromWire.plan(row as WirePlan)));
+    case 'goal':
+      return void (await db.goals.put(fromWire.goal(row as WireGoal)));
+    case 'bodyweight':
+      return void (await db.bodyweights.put(fromWire.bodyweight(row as WireBodyweight)));
+    case 'dayOverride':
+      return void (await db.dayOverrides.put(fromWire.dayOverride(row as WireDayOverride)));
   }
 }
 
@@ -81,6 +105,12 @@ export async function applyPullPage(db: GymDB, page: PullResponse): Promise<void
     await apply('workout', page.workouts);
     await apply('workoutExercise', page.workoutExercises);
     await apply('set', page.sets);
+    await apply('plan', page.plans ?? []);
+    await apply('goal', page.goals ?? []);
+    await apply('bodyweight', page.bodyweights ?? []);
+    await apply('dayOverride', page.dayOverrides ?? []);
+    // Plan rows have arrived: the plan copy kept in settings is no longer the plan.
+    if (page.plans?.length) await db.meta.bulkDelete(['weeklyPlan', 'planTemplates']);
     if (!queued.has('settings:settings')) await storeSettings(db, toSettings(page.user));
     await setMeta(db, 'pullCursor', page.cursor);
   });

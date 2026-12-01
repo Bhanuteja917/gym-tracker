@@ -13,22 +13,32 @@ import {
   type PlanDay,
   type TemplateDay,
   type TemplateExercise,
-  type UserTemplate,
   WEEKDAYS,
   type Weekday,
 } from '@/lib/plan';
+import { type GoalKind, type GoalStatus, type GoalUnit, type Pace, presetRate } from '@/lib/pace';
+import { daysToWeekly, weeklyToDays } from '@/lib/plan-doc';
+import type { WeeklyPlan } from '@/lib/plan';
 import type { Settings } from '@/lib/settings';
-import type { ExerciseInput, SetInput } from '@/lib/validation';
+import { goalDataSchema } from '@/lib/sync-protocol';
+import type { WeightUnit } from '@/lib/units';
+import { type ExerciseInput, firstError, type SetInput } from '@/lib/validation';
 
 import {
   getSettings,
   type GymDB,
+  type LocalBodyweight,
+  type LocalDayOverride,
   type LocalExercise,
+  type LocalGoal,
+  type LocalPlan,
   type LocalSet,
   type LocalWorkout,
   type LocalWorkoutExercise,
+  pickActivePlan,
   setMeta,
   storeSettings,
+  templatePlans,
 } from './db';
 import { dropUnsent, fromWire, queueDelete, queueUpsert, TABLE_OF, toData } from './outbox';
 
@@ -37,7 +47,18 @@ export class LocalError extends Error {}
 
 const newId = () => crypto.randomUUID();
 
-const ALL = (db: GymDB) => [db.exercises, db.workouts, db.workoutExercises, db.sets, db.outbox, db.meta];
+const ALL = (db: GymDB) => [
+  db.exercises,
+  db.workouts,
+  db.workoutExercises,
+  db.sets,
+  db.plans,
+  db.goals,
+  db.bodyweights,
+  db.dayOverrides,
+  db.outbox,
+  db.meta,
+];
 
 async function mustGet<T>(promise: Promise<T | undefined>, what: string): Promise<T> {
   const row = await promise;
@@ -53,13 +74,27 @@ export async function inProgressWorkouts(db: GymDB): Promise<LocalWorkout[]> {
 
 /**
  * Starts a workout, or returns the one already in progress. A new workout
- * gets the given exercises (e.g. today's plan) in order; ones since deleted are skipped.
+ * gets the given exercises (e.g. today's plan) in order; ones since deleted are
+ * skipped. `planDay` records which plan day it follows, for pace and rolling plans.
  */
-export async function startWorkout(db: GymDB, now = new Date(), exerciseIds: readonly string[] = []): Promise<string> {
+export async function startWorkout(
+  db: GymDB,
+  now = new Date(),
+  exerciseIds: readonly string[] = [],
+  planDay?: { planId: string; planDayId: string },
+): Promise<string> {
   return db.transaction('rw', ALL(db), async () => {
     const active = (await inProgressWorkouts(db))[0];
     if (active) return active.id;
-    const workout: LocalWorkout = { id: newId(), version: 0, startedAt: now, endedAt: null, notes: null };
+    const workout: LocalWorkout = {
+      id: newId(),
+      version: 0,
+      startedAt: now,
+      endedAt: null,
+      notes: null,
+      planId: planDay?.planId ?? null,
+      planDayId: planDay?.planDayId ?? null,
+    };
     await db.workouts.add(workout);
     await queueUpsert(db, 'workout', workout.id, toData.workout(workout), 0);
     for (const exerciseId of new Set(exerciseIds)) {
@@ -381,16 +416,60 @@ export function muscleGroupsFrom(exercises: readonly { muscleGroup: string | nul
 
 // ---- Settings ----
 
-/** Changes preferences. They sync as one record; the last device to change them wins. */
-export async function updateSettings(db: GymDB, changes: Partial<Settings>): Promise<void> {
+type Preferences = Pick<Settings, 'defaultUnit' | 'attendanceRange' | 'attendanceStart'>;
+
+/**
+ * Changes preferences. They sync as one record; the last device to change them
+ * wins. The plan is synced as its own rows (see the plan functions below).
+ */
+export async function updateSettings(db: GymDB, changes: Partial<Preferences>): Promise<void> {
   await db.transaction('rw', ALL(db), async () => {
-    const settings = { ...(await getSettings(db)), ...changes };
-    await storeSettings(db, settings);
-    await queueUpsert(db, 'settings', 'settings', settings, 0);
+    const { defaultUnit, attendanceRange, attendanceStart } = { ...(await getSettings(db)), ...changes };
+    const preferences = { defaultUnit, attendanceRange, attendanceStart };
+    await storeSettings(db, { ...(await getSettings(db)), ...preferences });
+    await queueUpsert(db, 'settings', 'settings', preferences, 0);
   });
 }
 
-// ---- Weekly plan ----
+// ---- Plans ----
+// The screens edit a weekday view of the plan (WeeklyPlan); these save it into
+// plan rows (lib/plan-doc.ts), keeping day and item ids so workouts and goals
+// that point at them stay attached.
+
+const ACTIVE_PLAN_NAME = 'My plan';
+
+async function savePlan(db: GymDB, plan: LocalPlan): Promise<void> {
+  await db.plans.put(plan);
+  await queueUpsert(db, 'plan', plan.id, toData.plan(plan), plan.version);
+  // Plans are rows now; the copy kept in settings before the first pull is done with.
+  await db.meta.bulkDelete(['weeklyPlan', 'planTemplates']);
+}
+
+function newPlan(name: string, active: boolean, week: WeeklyPlan): LocalPlan {
+  return {
+    id: newId(),
+    version: 0,
+    name,
+    active,
+    mode: 'weekdays',
+    days: weeklyToDays(week),
+    startedOn: null,
+    createdAt: new Date(),
+  };
+}
+
+/** Saves the week as the active plan, creating it on the first edit. */
+async function saveWeek(db: GymDB, week: WeeklyPlan): Promise<void> {
+  const active = pickActivePlan(await db.plans.toArray());
+  if (active) await savePlan(db, { ...active, days: weeklyToDays(week, active.days) });
+  else await savePlan(db, newPlan(ACTIVE_PLAN_NAME, true, week));
+}
+
+async function mustGetTemplate(db: GymDB, id: string): Promise<LocalPlan> {
+  const plan = await db.plans.get(id);
+  if (!plan || plan.active) throw new LocalError('Template not found');
+  return plan;
+}
 
 /**
  * Replaces one day of the weekly plan, or of one of the user's templates when
@@ -399,13 +478,13 @@ export async function updateSettings(db: GymDB, changes: Partial<Settings>): Pro
 export async function updatePlanDay(db: GymDB, day: Weekday, value: PlanDay, templateId?: string): Promise<void> {
   if (value.items.length > MAX_PLAN_ITEMS) throw new LocalError(`A day can have up to ${MAX_PLAN_ITEMS} exercises`);
   await db.transaction('rw', ALL(db), async () => {
-    const { weeklyPlan, planTemplates } = await getSettings(db);
-    if (!templateId) return updateSettings(db, { weeklyPlan: { ...weeklyPlan, [day]: value } });
-    const template = planTemplates.find((t) => t.id === templateId);
-    if (!template) throw new LocalError('Template not found');
-    await updateSettings(db, {
-      planTemplates: planTemplates.map((t) => (t === template ? { ...t, days: { ...t.days, [day]: value } } : t)),
-    });
+    if (!templateId) {
+      const { weeklyPlan } = await getSettings(db);
+      return saveWeek(db, { ...weeklyPlan, [day]: value });
+    }
+    const template = await mustGetTemplate(db, templateId);
+    const week = { ...daysToWeekly(template.days), [day]: value };
+    await savePlan(db, { ...template, days: weeklyToDays(week, template.days) });
   });
 }
 
@@ -499,7 +578,7 @@ export async function applyPlanTemplate(db: GymDB, days: Record<Weekday, Templat
     const { weeklyPlan } = await getSettings(db);
     const next = { ...weeklyPlan };
     for (const day of Object.keys(days) as Weekday[]) next[day] = await resolveDay(db, days[day]);
-    await updateSettings(db, { weeklyPlan: next });
+    await saveWeek(db, next);
   });
 }
 
@@ -548,38 +627,40 @@ export async function createTemplate(
     let days = { ...EMPTY_PLAN };
     if (from === 'week') days = { ...weeklyPlan };
     else if (from !== 'empty') for (const d of WEEKDAYS) days[d] = await resolveDay(db, from[d]);
-    const template: UserTemplate = { id: newId(), name: title, days };
-    await updateSettings(db, { planTemplates: [...planTemplates, template] });
-    return template.id;
+    const plan = newPlan(title, false, days);
+    // Templates are listed oldest first; one made in the same millisecond still goes last.
+    const last = templatePlans(await db.plans.toArray()).at(-1);
+    if (last && plan.createdAt <= last.createdAt) plan.createdAt = new Date(last.createdAt.getTime() + 1);
+    await savePlan(db, plan);
+    return plan.id;
   });
 }
 
 export async function renameTemplate(db: GymDB, id: string, name: string): Promise<void> {
   const title = templateName(name);
   await db.transaction('rw', ALL(db), async () => {
-    const { planTemplates } = await getSettings(db);
-    if (!planTemplates.some((t) => t.id === id)) throw new LocalError('Template not found');
-    await updateSettings(db, { planTemplates: planTemplates.map((t) => (t.id === id ? { ...t, name: title } : t)) });
+    await savePlan(db, { ...(await mustGetTemplate(db, id)), name: title });
   });
 }
 
 /** Deletes a template. The weekly plan isn't changed, even if it came from this template. */
 export async function deleteTemplate(db: GymDB, id: string): Promise<void> {
   await db.transaction('rw', ALL(db), async () => {
-    const { planTemplates } = await getSettings(db);
-    await updateSettings(db, { planTemplates: planTemplates.filter((t) => t.id !== id) });
+    const plan = await db.plans.get(id);
+    if (!plan || plan.active) return;
+    await db.plans.delete(id);
+    await queueDelete(db, 'plan', id, plan.version);
   });
 }
 
 /** Replaces the whole week with one of the user's templates. */
 export async function applyUserTemplate(db: GymDB, id: string): Promise<void> {
   await db.transaction('rw', ALL(db), async () => {
-    const { planTemplates } = await getSettings(db);
-    const template = planTemplates.find((t) => t.id === id);
-    if (!template) throw new LocalError('Template not found');
+    const template = await mustGetTemplate(db, id);
+    const days = daysToWeekly(template.days);
     const next = { ...EMPTY_PLAN };
-    for (const d of WEEKDAYS) next[d] = await liveDay(db, template.days[d]);
-    await updateSettings(db, { weeklyPlan: next });
+    for (const d of WEEKDAYS) next[d] = await liveDay(db, days[d]);
+    await saveWeek(db, next);
   });
 }
 
@@ -587,5 +668,118 @@ export async function applyUserTemplate(db: GymDB, id: string): Promise<void> {
 export async function copyPlanDay(db: GymDB, day: Weekday, value: PlanDay, templateId?: string): Promise<void> {
   await db.transaction('rw', ALL(db), async () => {
     await updatePlanDay(db, day, await liveDay(db, value), templateId);
+  });
+}
+
+// ---- Pace goals ----
+
+export type GoalInput = {
+  kind: GoalKind;
+  exerciseId?: string | null;
+  muscleGroup?: string | null;
+  startValue: number;
+  targetValue: number;
+  unit: GoalUnit;
+  pace: Pace;
+  startDate?: Date;
+  status?: GoalStatus;
+};
+
+/** Creates a goal, or changes one when `id` is given. The pace is stored as its rate now. */
+export async function saveGoal(db: GymDB, input: GoalInput, id?: string): Promise<string> {
+  return db.transaction('rw', ALL(db), async () => {
+    const existing = id ? await mustGet(db.goals.get(id), 'Goal') : undefined;
+    const goal: LocalGoal = {
+      id: existing?.id ?? newId(),
+      version: existing?.version ?? 0,
+      kind: input.kind,
+      exerciseId: input.exerciseId ?? null,
+      muscleGroup: input.muscleGroup?.trim() || null,
+      startValue: input.startValue,
+      targetValue: input.targetValue,
+      unit: input.unit,
+      startDate: input.startDate ?? existing?.startDate ?? new Date(),
+      pace: input.pace,
+      ratePerWeek:
+        existing && existing.pace === input.pace && existing.unit === input.unit
+          ? existing.ratePerWeek
+          : presetRate(input.kind, input.pace, input.unit),
+      status: input.status ?? existing?.status ?? 'active',
+    };
+    const parsed = goalDataSchema.safeParse(toData.goal(goal));
+    if (!parsed.success) throw new LocalError(firstError(parsed.error));
+    if (goal.exerciseId && !(await db.exercises.get(goal.exerciseId))) throw new LocalError('Exercise not found');
+    await db.goals.put(goal);
+    await queueUpsert(db, 'goal', goal.id, toData.goal(goal), goal.version);
+    return goal.id;
+  });
+}
+
+export async function deleteGoal(db: GymDB, id: string): Promise<void> {
+  await db.transaction('rw', ALL(db), async () => {
+    const goal = await db.goals.get(id);
+    if (!goal) return;
+    await db.goals.delete(id);
+    await queueDelete(db, 'goal', id, goal.version);
+  });
+}
+
+// ---- Body weight ----
+
+export async function logBodyweight(db: GymDB, weight: number, unit: WeightUnit, at = new Date()): Promise<string> {
+  if (!(weight >= 1 && weight <= 1000)) throw new LocalError('Enter a weight between 1 and 1000');
+  return db.transaction('rw', ALL(db), async () => {
+    const log: LocalBodyweight = { id: newId(), version: 0, measuredAt: at, weight, unit };
+    await db.bodyweights.add(log);
+    await queueUpsert(db, 'bodyweight', log.id, toData.bodyweight(log), 0);
+    return log.id;
+  });
+}
+
+export async function deleteBodyweight(db: GymDB, id: string): Promise<void> {
+  await db.transaction('rw', ALL(db), async () => {
+    const log = await db.bodyweights.get(id);
+    if (!log) return;
+    await db.bodyweights.delete(id);
+    await queueDelete(db, 'bodyweight', id, log.version);
+  });
+}
+
+// ---- Swapping a day ----
+
+/**
+ * Sets what a date does instead of its plan day: another plan day ("borrow"),
+ * a swap with another day this week ("trade"), or rest. One per date; a new
+ * one replaces the old.
+ */
+export async function setDayOverride(
+  db: GymDB,
+  day: DayKey,
+  kind: LocalDayOverride['kind'],
+  planDayId: string | null = null,
+): Promise<void> {
+  if (!parseDayKey(day)) throw new LocalError('Not a date');
+  if (kind !== 'rest' && !planDayId) throw new LocalError('Pick the day to swap with');
+  await db.transaction('rw', ALL(db), async () => {
+    const existing = await db.dayOverrides.where('day').equals(day).first();
+    const override: LocalDayOverride = {
+      id: existing?.id ?? newId(),
+      version: existing?.version ?? 0,
+      day,
+      kind,
+      planDayId: kind === 'rest' ? null : planDayId,
+    };
+    await db.dayOverrides.put(override);
+    await queueUpsert(db, 'dayOverride', override.id, toData.dayOverride(override), override.version);
+  });
+}
+
+/** Goes back to the plan for that date. */
+export async function clearDayOverride(db: GymDB, day: DayKey): Promise<void> {
+  await db.transaction('rw', ALL(db), async () => {
+    for (const o of await db.dayOverrides.where('day').equals(day).toArray()) {
+      await db.dayOverrides.delete(o.id);
+      await queueDelete(db, 'dayOverride', o.id, o.version);
+    }
   });
 }

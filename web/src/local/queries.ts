@@ -3,8 +3,18 @@
  * with Dexie's useLiveQuery, so screens update as soon as anything changes:
  * a local edit or a sync.
  */
-import type { GymDB, LocalExercise, LocalSet, LocalWorkout, LocalWorkoutExercise } from './db';
-import { getMeta, getSettings } from './db';
+import type {
+  GymDB,
+  LocalBodyweight,
+  LocalDayOverride,
+  LocalExercise,
+  LocalGoal,
+  LocalPlan,
+  LocalSet,
+  LocalWorkout,
+  LocalWorkoutExercise,
+} from './db';
+import { getMeta, getSettings, pickActivePlan } from './db';
 import { dayKey, type DayKey } from '@/lib/dot-grid';
 import type { WeightUnit } from '@/lib/units';
 
@@ -251,3 +261,26 @@ export async function getExerciseOrderHistory(db: GymDB, exerciseId: string): Pr
 export async function listExercises(db: GymDB): Promise<LocalExercise[]> {
   return (await db.exercises.toArray()).sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }));
 }
+
+// ---- Plans, goals, weigh-ins ----
+
+/** The active plan, if the user has one. */
+export async function getActivePlan(db: GymDB): Promise<LocalPlan | null> {
+  return pickActivePlan(await db.plans.toArray()) ?? null;
+}
+
+/** Goals, newest first. */
+export async function listGoals(db: GymDB): Promise<LocalGoal[]> {
+  return (await db.goals.toArray()).sort((a, b) => b.startDate.getTime() - a.startDate.getTime());
+}
+
+/** Weigh-ins, oldest first. */
+export async function listBodyweights(db: GymDB): Promise<LocalBodyweight[]> {
+  return db.bodyweights.orderBy('measuredAt').toArray();
+}
+
+/** What a date does instead of its plan day, if it was swapped. */
+export async function getDayOverride(db: GymDB, day: DayKey): Promise<LocalDayOverride | null> {
+  return (await db.dayOverrides.where('day').equals(day).first()) ?? null;
+}
+

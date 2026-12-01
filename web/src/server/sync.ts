@@ -4,14 +4,22 @@ import { z } from 'zod';
 
 import { toSettings } from '@/lib/settings';
 import {
+  type BodyweightData,
   DATA_SCHEMAS,
+  type DayOverrideData,
   type ExerciseData,
+  type GoalData,
   type Mutation,
   type MutationResult,
+  type PlanData,
   type PullResponse,
   type SetData,
   type SettingsData,
+  type WireBodyweight,
+  type WireDayOverride,
   type WireExercise,
+  type WireGoal,
+  type WirePlan,
   type WireRow,
   type WireSet,
   type WireWorkout,
@@ -22,6 +30,7 @@ import {
 import { firstError } from '@/lib/validation';
 
 import { prisma } from './db';
+import { applyLegacyPlanSettings, ensurePlans, legacyPlanView, storedDays } from './plans';
 import type { Prisma } from '../generated/prisma/client';
 
 type Tx = Prisma.TransactionClient;
@@ -52,6 +61,10 @@ type ExerciseRow = Prisma.ExerciseGetPayload<object>;
 type WorkoutRow = Prisma.WorkoutGetPayload<object>;
 type WorkoutExerciseRow = Prisma.WorkoutExerciseGetPayload<object>;
 type SetRow = Prisma.ExerciseSetGetPayload<object>;
+type PlanRow = Prisma.PlanGetPayload<object>;
+type GoalRow = Prisma.GoalGetPayload<object>;
+type BodyweightRow = Prisma.BodyweightLogGetPayload<object>;
+type DayOverrideRow = Prisma.DayOverrideGetPayload<object>;
 
 export const toWire = {
   exercise: (r: ExerciseRow): WireExercise => ({
@@ -70,6 +83,8 @@ export const toWire = {
     startedAt: iso(r.startedAt),
     endedAt: isoOrNull(r.endedAt),
     notes: r.notes,
+    planId: r.planId,
+    planDayId: r.planDayId,
     deletedAt: isoOrNull(r.deletedAt),
   }),
   workoutExercise: (r: WorkoutExerciseRow): WireWorkoutExercise => ({
@@ -93,6 +108,48 @@ export const toWire = {
     rpe: r.rpe,
     notes: r.notes,
     completedAt: iso(r.completedAt),
+    deletedAt: isoOrNull(r.deletedAt),
+  }),
+  plan: (r: PlanRow): WirePlan => ({
+    id: r.id,
+    version: r.version,
+    name: r.name,
+    active: r.active,
+    mode: r.mode === 'rolling' ? 'rolling' : 'weekdays',
+    days: storedDays(r.days),
+    startedOn: isoOrNull(r.startedOn),
+    createdAt: iso(r.createdAt),
+    deletedAt: isoOrNull(r.deletedAt),
+  }),
+  goal: (r: GoalRow): WireGoal => ({
+    id: r.id,
+    version: r.version,
+    kind: r.kind as WireGoal['kind'],
+    exerciseId: r.exerciseId,
+    muscleGroup: r.muscleGroup,
+    startValue: r.startValue,
+    targetValue: r.targetValue,
+    unit: r.unit as WireGoal['unit'],
+    startDate: iso(r.startDate),
+    pace: r.pace as WireGoal['pace'],
+    ratePerWeek: r.ratePerWeek,
+    status: r.status as WireGoal['status'],
+    deletedAt: isoOrNull(r.deletedAt),
+  }),
+  bodyweight: (r: BodyweightRow): WireBodyweight => ({
+    id: r.id,
+    version: r.version,
+    measuredAt: iso(r.measuredAt),
+    weight: r.weight,
+    unit: r.unit,
+    deletedAt: isoOrNull(r.deletedAt),
+  }),
+  dayOverride: (r: DayOverrideRow): WireDayOverride => ({
+    id: r.id,
+    version: r.version,
+    day: r.day,
+    kind: r.kind as WireDayOverride['kind'],
+    planDayId: r.planDayId,
     deletedAt: isoOrNull(r.deletedAt),
   }),
 };
@@ -120,6 +177,7 @@ export async function applyPush(userId: string, mutations: Mutation[]): Promise<
   return withUserLock(
     userId,
     async (tx) => {
+      await ensurePlans(tx, userId);
       const results: MutationResult[] = [];
       for (const m of mutations) {
         const done = await tx.syncMutation.findUnique({ where: { userId_id: { userId, id: m.id } } });
@@ -172,6 +230,18 @@ async function applyMutation(tx: Tx, userId: string, m: Mutation): Promise<Mutat
         : upsertWorkoutExercise(tx, userId, m, data as WorkoutExerciseData);
     case 'set':
       return m.op === 'delete' ? deleteSet(tx, userId, m) : upsertSet(tx, userId, m, data as SetData);
+    case 'plan':
+      return m.op === 'delete' ? softDelete(tx.plan, userId, m) : upsertPlan(tx, userId, m, data as PlanData);
+    case 'goal':
+      return m.op === 'delete' ? softDelete(tx.goal, userId, m) : upsertGoal(tx, userId, m, data as GoalData);
+    case 'bodyweight':
+      return m.op === 'delete'
+        ? softDelete(tx.bodyweightLog, userId, m)
+        : upsertBodyweight(tx, userId, m, data as BodyweightData);
+    case 'dayOverride':
+      return m.op === 'delete'
+        ? softDelete(tx.dayOverride, userId, m)
+        : upsertDayOverride(tx, userId, m, data as DayOverrideData);
   }
 }
 
@@ -197,14 +267,20 @@ const SETTINGS_SELECT = {
   defaultUnit: true,
   attendanceRange: true,
   attendanceStart: true,
-  weeklyPlan: true,
-  planTemplates: true,
 } as const;
+
+/** Settings with the plan fields filled in from the plan rows (see WireSettings). */
+async function settingsOf(tx: Tx, user: { defaultUnit: string; attendanceRange: string; attendanceStart: string | null }, userId: string) {
+  return toSettings({ ...user, ...(await legacyPlanView(tx, userId)) });
+}
 
 async function applySettings(tx: Tx, userId: string, m: Mutation, data: SettingsData): Promise<MutationResult> {
   // Last write wins: preferences, not records. Fields an older app doesn't send stay as they are.
-  const user = await tx.user.update({ where: { id: userId }, data, select: SETTINGS_SELECT });
-  return applied(m, toSettings(user));
+  const { weeklyPlan, planTemplates, ...preferences } = data;
+  // An app from before plans were rows still sends the plan here.
+  await applyLegacyPlanSettings(tx, userId, { weeklyPlan, planTemplates });
+  const user = await tx.user.update({ where: { id: userId }, data: preferences, select: SETTINGS_SELECT });
+  return applied(m, await settingsOf(tx, user, userId));
 }
 
 /** A name not used by another live exercise of this user: "Bench", "Bench (2)", … */
@@ -250,11 +326,17 @@ async function upsertWorkout(tx: Tx, userId: string, m: Mutation, data: WorkoutD
   const existing = await tx.workout.findUnique({ where: { id: m.entityId } });
   const check = checkVersion(m, userId, existing, toWire.workout);
   if (typeof check !== 'string') return check;
-  const fields = {
+  const fields: { startedAt: Date; endedAt: Date | null; notes: string | null; planId?: string | null; planDayId?: string | null } = {
     startedAt: new Date(data.startedAt),
     endedAt: data.endedAt ? new Date(data.endedAt) : null,
     notes: data.notes,
   };
+  // Older apps don't send the plan; leave it as it is. A plan that isn't this user's is dropped.
+  if (data.planId !== undefined) {
+    const plan = data.planId ? await tx.plan.findFirst({ where: { id: data.planId, userId }, select: { id: true } }) : null;
+    fields.planId = plan?.id ?? null;
+    fields.planDayId = plan ? (data.planDayId ?? null) : null;
+  }
   const row =
     check === 'create'
       ? await tx.workout.create({ data: { id: m.entityId, userId, ...fields } })
@@ -335,6 +417,81 @@ async function deleteSet(tx: Tx, userId: string, m: Mutation): Promise<MutationR
   return applied(m, null);
 }
 
+/** Deletes a plan, goal, weigh-in or day override: a tombstone, nothing else goes with it. */
+async function softDelete(
+  table: { updateMany: (args: { where: object; data: { deletedAt: Date } }) => Promise<unknown> },
+  userId: string,
+  m: Mutation,
+): Promise<MutationResult> {
+  await table.updateMany({ where: { id: m.entityId, userId, deletedAt: null }, data: { deletedAt: new Date() } });
+  return applied(m, null);
+}
+
+async function upsertPlan(tx: Tx, userId: string, m: Mutation, data: PlanData): Promise<MutationResult> {
+  const existing = await tx.plan.findUnique({ where: { id: m.entityId } });
+  const check = checkVersion(m, userId, existing, toWire.plan);
+  if (typeof check !== 'string') return check;
+  const fields = {
+    name: data.name,
+    active: data.active,
+    mode: data.mode,
+    days: data.days as Prisma.InputJsonValue,
+    startedOn: data.startedOn ? new Date(data.startedOn) : null,
+  };
+  // One active plan: making this one active retires the others (they become templates).
+  if (data.active) {
+    await tx.plan.updateMany({
+      where: { userId, active: true, deletedAt: null, id: { not: m.entityId } },
+      data: { active: false },
+    });
+  }
+  const row =
+    check === 'create'
+      ? await tx.plan.create({ data: { id: m.entityId, userId, ...fields } })
+      : await tx.plan.update({ where: { id: m.entityId }, data: fields });
+  return applied(m, toWire.plan(row));
+}
+
+async function upsertGoal(tx: Tx, userId: string, m: Mutation, data: GoalData): Promise<MutationResult> {
+  const existing = await tx.goal.findUnique({ where: { id: m.entityId } });
+  const check = checkVersion(m, userId, existing, toWire.goal);
+  if (typeof check !== 'string') return check;
+  if (data.exerciseId) {
+    const exercise = await tx.exercise.findFirst({ where: { id: data.exerciseId, userId }, select: { deletedAt: true } });
+    if (!exercise) return rejected(m, 'Exercise not found');
+    if (exercise.deletedAt) return conflict(m, null, 'The exercise was deleted on another device');
+  }
+  const fields = { ...data, startDate: new Date(data.startDate) };
+  const row =
+    check === 'create'
+      ? await tx.goal.create({ data: { id: m.entityId, userId, ...fields } })
+      : await tx.goal.update({ where: { id: m.entityId }, data: fields });
+  return applied(m, toWire.goal(row));
+}
+
+async function upsertBodyweight(tx: Tx, userId: string, m: Mutation, data: BodyweightData): Promise<MutationResult> {
+  const existing = await tx.bodyweightLog.findUnique({ where: { id: m.entityId } });
+  const check = checkVersion(m, userId, existing, toWire.bodyweight);
+  if (typeof check !== 'string') return check;
+  const fields = { ...data, measuredAt: new Date(data.measuredAt) };
+  const row =
+    check === 'create'
+      ? await tx.bodyweightLog.create({ data: { id: m.entityId, userId, ...fields } })
+      : await tx.bodyweightLog.update({ where: { id: m.entityId }, data: fields });
+  return applied(m, toWire.bodyweight(row));
+}
+
+async function upsertDayOverride(tx: Tx, userId: string, m: Mutation, data: DayOverrideData): Promise<MutationResult> {
+  const existing = await tx.dayOverride.findUnique({ where: { id: m.entityId } });
+  const check = checkVersion(m, userId, existing, toWire.dayOverride);
+  if (typeof check !== 'string') return check;
+  const row =
+    check === 'create'
+      ? await tx.dayOverride.create({ data: { id: m.entityId, userId, ...data } })
+      : await tx.dayOverride.update({ where: { id: m.entityId }, data });
+  return applied(m, toWire.dayOverride(row));
+}
+
 // ---- Pull ----
 
 export const cursorSchema = z
@@ -347,6 +504,7 @@ export const cursorSchema = z
  * first, up to `limit` per table. Reads one snapshot so the four tables agree.
  */
 export async function pullChanges(userId: string, cursor: bigint, limit = 500): Promise<PullResponse> {
+  await withUserLock(userId, (tx) => ensurePlans(tx, userId));
   return prisma.$transaction(
     async (tx) => {
       const where = { userId, seq: { gt: cursor } };
@@ -359,10 +517,14 @@ export async function pullChanges(userId: string, cursor: bigint, limit = 500): 
       const workouts = await tx.workout.findMany({ where, ...page });
       const workoutExercises = await tx.workoutExercise.findMany({ where, ...page });
       const sets = await tx.exerciseSet.findMany({ where, ...page });
+      const plans = await tx.plan.findMany({ where, ...page });
+      const goals = await tx.goal.findMany({ where, ...page });
+      const bodyweights = await tx.bodyweightLog.findMany({ where, ...page });
+      const dayOverrides = await tx.dayOverride.findMany({ where, ...page });
 
       // A full page may have more rows after it, so the cursor can only move to
       // the lowest last-seq among full pages; rows past that come next time.
-      const tables = [exercises, workouts, workoutExercises, sets];
+      const tables = [exercises, workouts, workoutExercises, sets, plans, goals, bodyweights, dayOverrides];
       const full = tables.filter((t) => t.length === limit);
       const upTo = full.length
         ? full.map((t) => t.at(-1)!.seq).reduce((a, b) => (a < b ? a : b))
@@ -370,11 +532,15 @@ export async function pullChanges(userId: string, cursor: bigint, limit = 500): 
       const keep = <R extends { seq: bigint }>(rows: R[]) => rows.filter((r) => r.seq <= upTo);
 
       return {
-        user: { id: user.id, email: user.email, name: user.name, ...toSettings(user) },
+        user: { id: user.id, email: user.email, name: user.name, ...(await settingsOf(tx, user, userId)) },
         exercises: keep(exercises).map(toWire.exercise),
         workouts: keep(workouts).map(toWire.workout),
         workoutExercises: keep(workoutExercises).map(toWire.workoutExercise),
         sets: keep(sets).map(toWire.set),
+        plans: keep(plans).map(toWire.plan),
+        goals: keep(goals).map(toWire.goal),
+        bodyweights: keep(bodyweights).map(toWire.bodyweight),
+        dayOverrides: keep(dayOverrides).map(toWire.dayOverride),
         cursor: upTo.toString(),
         hasMore: full.length > 0,
       };
