@@ -195,7 +195,9 @@ export function WorkoutEditor({
   const currentTarget = current ? targets[current.exercise.id] : undefined;
   const restNext = (() => {
     if (!current) return null;
-    const remaining = (currentTarget?.sets ?? 0) - current.sets.length;
+    // Another set comes next unless the plan's sets for this exercise are done:
+    // with no target from the plan, there's no telling, so offer the next set.
+    const remaining = currentTarget ? currentTarget.sets - current.sets.length : Infinity;
     if (remaining > 0 || !upNext[0]) {
       const next = suggestWithProgression(current.sets, lastTime[current.exercise.id]?.sets, currentTarget, defaultUnit);
       return {
@@ -300,7 +302,8 @@ export function WorkoutEditor({
                   setNumber={restRow && restSet ? restRow.sets.indexOf(restSet) + 1 : 0}
                   next={restNext}
                   onChange={setRest}
-                  onDone={restNext.go}
+                  onSkip={() => setRest(null)}
+                  onNext={restNext.go}
                 />
               ) : (
                 <SetLogger

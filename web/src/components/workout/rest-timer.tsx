@@ -54,7 +54,8 @@ export function RestTimer({
   setNumber,
   next,
   onChange,
-  onDone,
+  onSkip,
+  onNext,
 }: {
   rest: Rest;
   set: SetRow | undefined;
@@ -62,7 +63,10 @@ export function RestTimer({
   /** What comes after the rest, e.g. "Set 3 of 3" and "42.5 kg × 9". */
   next: { label: string; detail: string; then?: string; action: string };
   onChange: (rest: Rest) => void;
-  onDone: () => void;
+  /** Ends the rest and goes back to logging this exercise: Skip, and when the time is up. */
+  onSkip: () => void;
+  /** The "up next" card: the next set, or the next exercise once this one's sets are done. */
+  onNext: () => void;
 }) {
   const [now, setNow] = useState(() => Date.now());
   const buzzed = useRef(false);
@@ -76,6 +80,7 @@ export function RestTimer({
   const over = left === 0;
   const progress = Math.min(1, 1 - left / rest.totalSec);
 
+  // Time's up: buzz and go back to the set logger, so the next set is one tap away.
   useEffect(() => {
     if (!over || buzzed.current) return;
     buzzed.current = true;
@@ -84,7 +89,8 @@ export function RestTimer({
     } catch {
       // Not supported (iOS): the screen change is the cue.
     }
-  }, [over]);
+    onSkip();
+  }, [over, onSkip]);
 
   function adjust(seconds: number) {
     const endsAt = Math.max(Date.now(), rest.endsAt + seconds * 1000);
@@ -127,7 +133,7 @@ export function RestTimer({
         <button type="button" onClick={() => adjust(30)} className="border-input h-12 rounded-[14px] border font-bold">
           +30s
         </button>
-        <button type="button" onClick={onDone} className="border-input h-12 rounded-[14px] border font-bold">
+        <button type="button" onClick={onSkip} className="border-input h-12 rounded-[14px] border font-bold">
           Skip
         </button>
       </div>
@@ -136,7 +142,7 @@ export function RestTimer({
 
       <button
         type="button"
-        onClick={onDone}
+        onClick={onNext}
         className={cn(
           'flex w-full items-center justify-between rounded-[20px] border-2 px-[18px] py-4 text-left',
           over ? 'bg-primary text-primary-foreground border-primary' : 'border-primary',
