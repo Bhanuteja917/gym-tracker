@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { EMPTY_PLAN, type WeeklyPlan } from './plan';
-import { daysToWeekly, formatItemTarget, parseTarget, planDaysSchema, weeklyToDays } from './plan-doc';
+import { daysToWeekly, formatItemTarget, matchPlanDay, parseTarget, planDaysSchema, weeklyToDays } from './plan-doc';
 
 const ids = () => {
   let n = 0;
@@ -78,5 +78,21 @@ describe('plan documents', () => {
     expect(planDaysSchema.safeParse([day, day]).success).toBe(false);
     const item = { id: 'i', exerciseId: 'e', sets: 3, repMin: 12, repMax: 8, durationSec: null, note: null, restSec: null, goalId: null };
     expect(planDaysSchema.safeParse([{ ...day, items: [item] }]).success).toBe(false);
+  });
+});
+
+describe('matchPlanDay', () => {
+  const upper = { title: 'Upper', items: [{ exerciseId: 'bench' }, { exerciseId: 'row' }, { exerciseId: 'ohp' }] };
+  const lower = { title: 'Lower', items: [{ exerciseId: 'squat' }, { exerciseId: 'rdl' }] };
+  const days = [upper, lower];
+
+  it('finds the day whose exercises were done, whatever the weekday', () => {
+    expect(matchPlanDay(days, ['bench', 'row', 'ohp', 'curl'], lower)).toBe(upper);
+  });
+
+  it('prefers the weekday’s own day on a tie, and needs half the exercises to match', () => {
+    expect(matchPlanDay(days, ['bench', 'squat'], lower)).toBe(lower);
+    expect(matchPlanDay(days, ['bench', 'curl', 'dip'], lower)).toBeUndefined();
+    expect(matchPlanDay(days, [], lower)).toBeUndefined();
   });
 });

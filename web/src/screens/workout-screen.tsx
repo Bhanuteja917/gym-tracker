@@ -5,9 +5,9 @@ import { PageHeader } from '@/components/page-header';
 import { WorkoutEditor } from '@/components/workout/workout-editor';
 import { useLocalQuery } from '@/local/provider';
 import { getLastPerformances, getSettings, getWorkoutDetail, listExercises } from '@/local/queries';
-import { formatItemTarget } from '@/lib/plan-doc';
+import { formatItemTarget, matchPlanDay } from '@/lib/plan-doc';
 import { AppLink } from '@/local/router';
-import { weekdayOf } from '@/lib/plan';
+import { WEEKDAYS, weekdayOf } from '@/lib/plan';
 
 export function WorkoutScreen({ id }: { id: string }) {
   const workout = useLocalQuery((db) => getWorkoutDetail(db, id), [id]);
@@ -40,13 +40,18 @@ export function WorkoutScreen({ id }: { id: string }) {
     );
   }
   if (!workout || !lastTime || !settings || !exercises || planDay === undefined) return <ListSkeleton rows={2} className="mt-16 h-48" />;
-  // Targets from the plan for the day this workout was started on.
-  // Targets from the plan day it followed, else the plan's day for the weekday it was started on.
+  // Targets and title from the plan day it followed. A workout that didn't record
+  // one gets the plan day its exercises match (a swapped day, or one logged before
+  // plans were rows), else the plan's day for its weekday while it's still empty.
   const weekday = weekdayOf(workout.startedAt);
   const followed = planDay?.day ?? null;
+  const weekdayDay = settings.weeklyPlan[weekday];
+  const doneIds = workout.exercises.map((e) => e.exercise.id);
   const day = followed
     ? { title: followed.title, items: followed.items.map((i) => ({ exerciseId: i.exerciseId, sets: i.sets, reps: formatItemTarget(i) })) }
-    : settings.weeklyPlan[weekday];
+    : doneIds.length === 0
+      ? weekdayDay
+      : (matchPlanDay(WEEKDAYS.map((d) => settings.weeklyPlan[d]), doneIds, weekdayDay) ?? { title: '', items: [] });
   const targets = Object.fromEntries(day.items.map((i) => [i.exerciseId, i]));
   return (
     <WorkoutEditor

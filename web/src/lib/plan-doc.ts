@@ -147,3 +147,26 @@ function toItems(items: readonly PlanItem[], before: readonly PlanDocItem[], new
 export function dayForWeekday(days: readonly PlanDocDay[], weekday: Weekday): PlanDocDay | undefined {
   return days.find((d) => d.weekday === weekday && d.items.length > 0);
 }
+
+/**
+ * The plan day a workout most likely followed, judged by its exercises, for
+ * workouts that didn't record one (logged before plans were rows, or an empty
+ * workout filled by hand). `preferred` (the weekday's own day) wins ties. A day
+ * counts only if at least half the workout's exercises are on it.
+ */
+export function matchPlanDay<D extends { items: readonly { exerciseId: string }[] }>(
+  days: readonly D[],
+  exerciseIds: readonly string[],
+  preferred?: D,
+): D | undefined {
+  const done = new Set(exerciseIds);
+  if (done.size === 0) return undefined;
+  const overlap = (d: D) => new Set(d.items.map((i) => i.exerciseId).filter((id) => done.has(id))).size;
+  let best: D | undefined;
+  let bestScore = 0;
+  for (const d of preferred ? [preferred, ...days.filter((x) => x !== preferred)] : days) {
+    const score = overlap(d);
+    if (score > bestScore) [best, bestScore] = [d, score];
+  }
+  return best && bestScore * 2 >= done.size ? best : undefined;
+}
