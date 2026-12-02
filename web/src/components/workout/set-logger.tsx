@@ -208,7 +208,8 @@ function QuickSet({
           <RoundButton label={`Less weight by ${WEIGHT_STEP[unit]} ${unit}`} onClick={() => step(-1)}>
             <Minus className="size-6" />
           </RoundButton>
-          <div className="flex min-w-0 items-baseline justify-center gap-1.5">
+          {/* The number shrinks to fit the space between the buttons ("100" or "112.5" on a small phone). */}
+          <div className="flex min-w-0 flex-1 items-baseline justify-center gap-1 [container-type:inline-size]">
             <input
               id={`${id}-weight`}
               inputMode="decimal"
@@ -216,10 +217,13 @@ function QuickSet({
               placeholder="BW"
               value={weight}
               onChange={(e) => setWeight(e.target.value)}
-              size={Math.max(2, weight.length)}
-              className="font-heading placeholder:text-muted-foreground w-auto min-w-0 bg-transparent text-center text-[88px] leading-[0.95] font-black tabular-nums outline-none"
+              style={{
+                width: `${digitWidth(weight || 'BW')}em`,
+                fontSize: `min(88px, calc((100cqw - 32px) / ${digitWidth(weight || 'BW')}))`,
+              }}
+              className="font-heading placeholder:text-muted-foreground min-w-0 bg-transparent text-center leading-[0.95] font-black tabular-nums outline-none"
             />
-            <span className="text-muted-foreground text-lg font-bold">{weight.trim() ? unit : ''}</span>
+            <span className="text-muted-foreground w-7 shrink-0 text-lg font-bold">{weight.trim() ? unit : ''}</span>
           </div>
           <RoundButton label={`More weight by ${WEIGHT_STEP[unit]} ${unit}`} onClick={() => step(1)}>
             <Plus className="size-6" />
@@ -298,6 +302,13 @@ function QuickSet({
   );
 }
 
+/** Width of the weight text in ems: digits are about 0.74em in the heavy face (with room to spare), the decimal point less. */
+function digitWidth(text: string): number {
+  let width = 0;
+  for (const ch of text) width += ch === '.' || ch === ',' ? 0.34 : 0.74;
+  return Math.max(1.4, Math.round(width * 100) / 100);
+}
+
 function RoundButton({
   label,
   onClick,
@@ -314,7 +325,7 @@ function RoundButton({
       type="button"
       aria-label={label}
       onClick={onClick}
-      className={cn('bg-secondary flex shrink-0 items-center justify-center rounded-full', small ? 'size-11' : 'size-14')}
+      className={cn('bg-secondary flex shrink-0 items-center justify-center rounded-full', small ? 'size-11' : 'size-12 min-[360px]:size-14')}
     >
       {children}
     </button>
