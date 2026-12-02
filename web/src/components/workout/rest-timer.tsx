@@ -51,6 +51,7 @@ const FEELS: { value: Feel; label: string }[] = [
 export function RestTimer({
   rest,
   set,
+  exerciseName,
   setNumber,
   next,
   onChange,
@@ -59,9 +60,11 @@ export function RestTimer({
 }: {
   rest: Rest;
   set: SetRow | undefined;
+  /** The exercise the set was for, so the screen says which one even when scrolled. */
+  exerciseName?: string;
   setNumber: number;
   /** What comes after the rest, e.g. "Set 3 of 3" and "42.5 kg × 9". */
-  next: { label: string; detail: string; then?: string; action: string };
+  next: { label: string; exercise?: string; detail: string; then?: string; action: string };
   onChange: (rest: Rest) => void;
   /** Ends the rest and goes back to logging this exercise: Skip, and when the time is up. */
   onSkip: () => void;
@@ -102,10 +105,15 @@ export function RestTimer({
     <div className="space-y-4">
       {set && (
         <p className="flex items-center gap-2.5 text-[15px] font-semibold">
-          <span className="bg-chalk text-chalk-foreground flex size-7 items-center justify-center rounded-full">
+          <span className="bg-chalk text-chalk-foreground flex size-7 shrink-0 items-center justify-center rounded-full">
             <Check className="size-4" strokeWidth={3} />
           </span>
-          Set {setNumber} logged · <span className="tabular-nums">{formatSet({ ...set, rpe: null })}</span>
+          <span className="min-w-0">
+            {exerciseName && <span className="block truncate">{exerciseName}</span>}
+            <span className={cn('block', exerciseName && 'text-muted-foreground text-sm font-medium')}>
+              Set {setNumber} logged · <span className="tabular-nums">{formatSet({ ...set, rpe: null })}</span>
+            </span>
+          </span>
         </p>
       )}
 
@@ -152,11 +160,12 @@ export function RestTimer({
           <span className={cn('block text-xs font-bold tracking-[0.12em] uppercase', !over && 'text-primary')}>
             Up next · {next.label}
           </span>
+          {next.exercise && <span className="block truncate text-[15px] font-bold">{next.exercise}</span>}
           <span className="font-heading block truncate text-[30px] leading-tight font-extrabold tabular-nums">
             {next.detail}
           </span>
           {next.then && (
-            <span className={cn('block truncate text-[13px]', !over && 'text-muted-foreground')}>Then: {next.then}</span>
+            <span className={cn('block truncate text-[13px]', !over && 'text-muted-foreground')}>After that: {next.then}</span>
           )}
         </span>
         <span className="flex shrink-0 items-center gap-1.5 font-bold">
