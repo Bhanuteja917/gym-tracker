@@ -202,6 +202,7 @@ export function WorkoutEditor({
       const next = suggestWithProgression(current.sets, lastTime[current.exercise.id]?.sets, currentTarget, defaultUnit);
       return {
         label: currentTarget ? `Set ${current.sets.length + 1} of ${Math.max(currentTarget.sets, current.sets.length + 1)}` : `Set ${current.sets.length + 1}`,
+        exercise: current.exercise.name,
         detail: formatSet({ ...next, rpe: null }),
         then: upNext[0]?.exercise.name,
         action: 'Ready',
@@ -299,6 +300,7 @@ export function WorkoutEditor({
                 <RestTimer
                   rest={rest}
                   set={restSet}
+                  exerciseName={restRow?.exercise.name}
                   setNumber={restRow && restSet ? restRow.sets.indexOf(restSet) + 1 : 0}
                   next={restNext}
                   onChange={setRest}
@@ -335,8 +337,8 @@ export function WorkoutEditor({
           )}
 
           {upNext.length > 0 && (
-            <section aria-label="Up next" className="space-y-2">
-              <SectionLabel>Up next · {upNext.length}</SectionLabel>
+            <section aria-label="Still to do" className="space-y-2">
+              <SectionLabel>Still to do · {upNext.length}</SectionLabel>
               <ul className="bg-card divide-y rounded-xl" aria-busy={pending}>
                 {upNext.map((row) => (
                   <UpNextRow
