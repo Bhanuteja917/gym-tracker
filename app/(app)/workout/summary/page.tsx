@@ -1,12 +1,13 @@
 "use client";
 
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Fragment, Suspense, useState } from "react";
 import { Gate } from "@/components/Shell";
+import { dayLabel } from "@/lib/day";
 import { countsAsSet, dropsBySet, previousSameDay, recordsIn, setsOf, workoutVolume } from "@/lib/derive";
 import { dropWeightText, fmt, thousands, weightText } from "@/lib/loaders";
-import { resumeWorkout, useAppState } from "@/lib/store";
+import { discardWorkout, resumeWorkout, useAppState } from "@/lib/store";
 
 export default function SummaryPage() {
   return (
@@ -24,6 +25,8 @@ function Summary() {
   const d = s.data!;
   const w = d.workouts.find((x) => x.id === id);
   const [shared, setShared] = useState<string | null>(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const router = useRouter();
 
   if (!w) {
     return (
@@ -72,9 +75,38 @@ function Summary() {
 
   return (
     <div className="flex flex-1 flex-col gap-4 px-[18px] pb-8 pt-6">
+      {w.endedAt && (
+        <div className="-mb-2 flex justify-end gap-2">
+          <Link href={`/workout?id=${w.id}`} className="flex h-10 items-center rounded-xl bg-card px-3.5 text-[13px] font-bold">
+            Edit sets
+          </Link>
+          <button onClick={() => setConfirmDelete(true)} className="h-10 rounded-xl bg-card px-3.5 text-[13px] font-bold text-warn">
+            Delete
+          </button>
+        </div>
+      )}
+      {confirmDelete && (
+        <div className="flex items-center justify-between gap-2 rounded-2xl border-2 border-warn p-3">
+          <span className="text-sm">Delete this workout and all {sets.length} of its sets?</span>
+          <div className="flex shrink-0 gap-2">
+            <button onClick={() => setConfirmDelete(false)} className="h-10 rounded-xl px-3 text-sm font-bold">
+              Keep
+            </button>
+            <button
+              onClick={() => {
+                discardWorkout(w.id);
+                router.replace("/progress");
+              }}
+              className="h-10 rounded-xl bg-warn px-3 text-sm font-bold text-bg"
+            >
+              Delete
+            </button>
+          </div>
+        </div>
+      )}
       <div className="flex flex-col gap-1">
         <span className="eyebrow text-volt">
-          {w.title ?? "Workout"} · {w.endedAt ? `done in ${mins} min` : "in progress"}
+          {w.title ?? "Workout"} · {w.endedAt ? `${dayLabel(w.day)} · ${mins} min` : "in progress"}
         </span>
         <h1 className="display text-[34px]">You moved {thousands(volume)} kg</h1>
         <span className="text-sm text-mute">{line}</span>

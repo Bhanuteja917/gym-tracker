@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Gate } from "@/components/Shell";
-import { addDays, localDay, parseDay } from "@/lib/day";
-import { countsAsSet, exerciseMap, GROUPS, setsPerGroup } from "@/lib/derive";
+import { addDays, dayLabel, localDay, parseDay } from "@/lib/day";
+import { countsAsSet, exerciseMap, GROUPS, setsPerGroup, workoutVolume } from "@/lib/derive";
 import { e1rm, fmt, thousands } from "@/lib/loaders";
 import { useAppState } from "@/lib/store";
 import type { Data } from "@/lib/types";
@@ -44,6 +44,8 @@ function Progress() {
         </h1>
         <span className="text-sm text-mute">Pace goals for lifts, bodyweight and volume come next. Here&apos;s what your logs show so far.</span>
       </div>
+
+      <History d={d} />
 
       <section className="flex flex-col gap-2 rounded-2xl bg-card p-4">
         <span className="eyebrow text-mute">Sets per muscle this week</span>
@@ -107,6 +109,38 @@ function Progress() {
 
       <span className="text-center text-xs text-dim">{thousands(d.sets.filter(countsAsSet).length)} sets in the last 120 days</span>
     </div>
+  );
+}
+
+/** Finished workouts, newest first. Each opens its summary, where it can be edited or deleted. */
+function History({ d }: { d: Data }) {
+  const [all, setAll] = useState(false);
+  const list = d.workouts.filter((w) => w.endedAt).sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+  if (!list.length) return null;
+  const shown = all ? list : list.slice(0, 5);
+  return (
+    <section className="flex flex-col gap-2">
+      <span className="eyebrow text-mute">Workouts</span>
+      {shown.map((w) => {
+        const sets = d.sets.filter((s) => s.workoutId === w.id && countsAsSet(s)).length;
+        return (
+          <Link key={w.id} href={`/workout/summary?id=${w.id}`} className="flex items-center justify-between gap-3 rounded-2xl bg-card px-4 py-3">
+            <span className="flex min-w-0 flex-col">
+              <span className="truncate font-bold">{w.title ?? "Workout"}</span>
+              <span className="text-xs text-mute">{dayLabel(w.day)}</span>
+            </span>
+            <span className="tnum shrink-0 text-right text-[13px] text-mute">
+              {sets} sets · {thousands(workoutVolume(d, w.id))} kg
+            </span>
+          </Link>
+        );
+      })}
+      {list.length > 5 && (
+        <button onClick={() => setAll((x) => !x)} className="h-10 text-sm font-semibold text-mute underline">
+          {all ? "Show fewer" : `Show all ${list.length}`}
+        </button>
+      )}
+    </section>
   );
 }
 
