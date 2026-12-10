@@ -16,6 +16,7 @@ One Next.js 16.5 app in two languages:
 - **Offline first.** The client keeps everything in IndexedDB (`lib/store.ts`). `GET /api/bootstrap` returns profile, gym, exercises, the active plan, the last 120 days of workouts and sets, and bodyweight. Every change is applied locally and queued; `POST /api/sync` applies the queue in one transaction (each item in its own savepoint, last write wins on `updatedAt`, ids made on the device so replays are no-ops). `public/sw.js` caches the app pages and scripts so it opens with no network.
 - **Loaders.** Each exercise has a `loader` (barbell, smith, pin, cable, dumbbell, bodyweight, dial) and a `loader_config`. The diagrams are drawn in code (`components/loaders`), the maths is in `lib/loaders.ts`. A person's own settings for shared exercises (video link, loader overrides) live in `exercise_prefs`; the gym's bars, plates and dumbbells live in `profiles.gym`.
 - **What `sets.weight` means** depends on the loader: total for bars, the stack for pin/cable, one dumbbell, added load for bodyweight (negative when assisted). `sets.detail` keeps the loader state (plates, attachment, bodyweight).
+- **Drops** are rows with `kind = 'drop'` and `detail.dropOf` set to the set they continue. They add to volume but don't count as sets, PRs or e1RM, and deleting a set deletes its drops.
 
 ## Develop
 

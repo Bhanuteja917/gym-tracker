@@ -6,7 +6,7 @@ import { Suspense, useMemo, useState } from "react";
 import { Glyph, Icon, ICON } from "@/components/Glyph";
 import { Gate } from "@/components/Shell";
 import { Segmented, Stepper } from "@/components/ui";
-import { MUSCLE_LABEL } from "@/lib/derive";
+import { countsAsSet, MUSCLE_LABEL } from "@/lib/derive";
 import { ATTACHMENTS, DEFAULT_GYM, e1rm, fmt, LOADER_LABEL, weightText } from "@/lib/loaders";
 import { saveOwnExercise, savePref, useAppState } from "@/lib/store";
 import type { Data, Exercise, LoaderConfig, LoaderKind } from "@/lib/types";
@@ -69,7 +69,7 @@ function Setup({ d, e }: { d: Data; e: Exercise }) {
     const byWorkout = new Map<string, number>();
     let bestSet: { w: number; r: number } | null = null;
     for (const s of d.sets) {
-      if (s.exerciseId !== e.id || s.weight == null || !s.reps || s.kind === "warmup") continue;
+      if (s.exerciseId !== e.id || s.weight == null || !s.reps || !countsAsSet(s)) continue;
       const est = e1rm(s.weight, s.reps);
       byWorkout.set(s.workoutId, Math.max(byWorkout.get(s.workoutId) ?? 0, est));
       if (!bestSet || est > e1rm(bestSet.w, bestSet.r)) bestSet = { w: s.weight, r: s.reps };

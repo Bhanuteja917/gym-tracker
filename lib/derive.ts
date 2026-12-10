@@ -26,6 +26,24 @@ export function latestBodyweight(d: Data): number | null {
   return d.bodyweight.length ? d.bodyweight[d.bodyweight.length - 1].weight : null;
 }
 
+/** The set a drop continues, or null for anything that isn't a drop. */
+export function dropParent(s: LoggedSet): string | null {
+  return s.kind === "drop" && typeof s.detail?.dropOf === "string" ? s.detail.dropOf : null;
+}
+
+/** Counts as a set of its own: not a warmup, and not a drop that continues another set. */
+export const countsAsSet = (s: LoggedSet) => s.kind !== "warmup" && s.kind !== "drop";
+
+/** Drops grouped under the set they continue, in the order they were logged. */
+export function dropsBySet(sets: LoggedSet[]): Map<string, LoggedSet[]> {
+  const out = new Map<string, LoggedSet[]>();
+  for (const s of [...sets].sort((a, b) => a.position - b.position)) {
+    const p = dropParent(s);
+    if (p) out.set(p, [...(out.get(p) ?? []), s]);
+  }
+  return out;
+}
+
 export function setsOf(d: Data, workoutId: string): LoggedSet[] {
   return d.sets.filter((s) => s.workoutId === workoutId).sort((a, b) => a.position - b.position);
 }
@@ -39,7 +57,7 @@ export function lastTime(d: Data, exerciseId: string, beforeWorkoutId?: string):
     .filter((w) => w.id !== beforeWorkoutId && (!before || w.startedAt < before))
     .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
   for (const w of candidates) {
-    const sets = d.sets.filter((s) => s.workoutId === w.id && s.exerciseId === exerciseId && s.kind !== "warmup");
+    const sets = d.sets.filter((s) => s.workoutId === w.id && s.exerciseId === exerciseId && countsAsSet(s));
     if (sets.length) return { workout: w, sets: sets.sort((a, b) => a.position - b.position) };
   }
   return null;
@@ -62,27 +80,31 @@ export function previousSameDay(d: Data, w: { id: string; planDayId: string | nu
   return list[0] ?? null;
 }
 
-export type Station = { exercise: Exercise; item: PlanItem | null; sets: LoggedSet[] };
+/** One exercise in a workout. `sets` leaves out drops; `drops` holds them by the set they continue. */
+export type Station = { exercise: Exercise; item: PlanItem | null; sets: LoggedSet[]; drops: Map<string, LoggedSet[]> };
 
 /** The plan's exercises in order, then any extra exercises logged in the workout. */
 export function stationsFor(d: Data, workout: Workout, extra: string[] = []): Station[] {
   const ex = exerciseMap(d);
   const day = workout.planDayId ? d.plan.days.find((p) => p.id === workout.planDayId) : null;
   const sets = setsOf(d, workout.id);
+  const main = sets.filter((s) => s.kind !== "drop");
+  const drops = dropsBySet(sets);
+  const station = (e: Exercise, item: PlanItem | null): Station => ({ exercise: e, item, sets: main.filter((s) => s.exerciseId === e.id), drops });
   const out: Station[] = [];
   const seen = new Set<string>();
   for (const item of day?.items ?? []) {
     const e = ex.get(item.exerciseId);
     if (!e || seen.has(e.id)) continue;
     seen.add(e.id);
-    out.push({ exercise: e, item, sets: sets.filter((s) => s.exerciseId === e.id) });
+    out.push(station(e, item));
   }
   const order = [...sets.map((s) => s.exerciseId), ...extra];
   for (const id of order) {
     const e = ex.get(id);
     if (!e || seen.has(id)) continue;
     seen.add(id);
-    out.push({ exercise: e, item: null, sets: sets.filter((s) => s.exerciseId === id) });
+    out.push(station(e, null));
   }
   return out;
 }
@@ -94,11 +116,11 @@ export function recordsIn(d: Data, workoutId: string): Record_[] {
   const ex = exerciseMap(d);
   const starts = startedAt(d);
   const mine = starts.get(workoutId) ?? "";
-  const earlier = d.sets.filter((s) => s.kind !== "warmup" && (starts.get(s.workoutId) ?? "") < mine && s.workoutId !== workoutId);
+  const earlier = d.sets.filter((s) => countsAsSet(s) && (starts.get(s.workoutId) ?? "") < mine && s.workoutId !== workoutId);
   const out: Record_[] = [];
   const byExercise = new Map<string, LoggedSet[]>();
   for (const s of setsOf(d, workoutId)) {
-    if (s.kind === "warmup" || s.weight == null || !s.reps) continue;
+    if (!countsAsSet(s) || s.weight == null || !s.reps) continue;
     byExercise.set(s.exerciseId, [...(byExercise.get(s.exerciseId) ?? []), s]);
   }
   for (const [id, sets] of byExercise) {
@@ -166,7 +188,7 @@ export function setsPerGroup(d: Data, fromDay: string, toDay: string): Map<strin
   const inRange = new Set(d.workouts.filter((w) => w.day >= fromDay && w.day <= toDay).map((w) => w.id));
   const out = new Map<string, number>(GROUPS.map((g) => [g.id, 0]));
   for (const s of d.sets) {
-    if (!inRange.has(s.workoutId) || s.kind === "warmup") continue;
+    if (!inRange.has(s.workoutId) || !countsAsSet(s)) continue;
     const e = ex.get(s.exerciseId);
     if (!e) continue;
     for (const g of GROUPS) {

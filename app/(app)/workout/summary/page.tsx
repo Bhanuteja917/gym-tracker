@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { Suspense, useState } from "react";
+import { Fragment, Suspense, useState } from "react";
 import { Gate } from "@/components/Shell";
-import { previousSameDay, recordsIn, setsOf, workoutVolume } from "@/lib/derive";
-import { fmt, thousands, weightText } from "@/lib/loaders";
+import { countsAsSet, dropsBySet, previousSameDay, recordsIn, setsOf, workoutVolume } from "@/lib/derive";
+import { dropWeightText, fmt, thousands, weightText } from "@/lib/loaders";
 import { resumeWorkout, useAppState } from "@/lib/store";
 
 export default function SummaryPage() {
@@ -40,7 +40,9 @@ function Summary() {
   const prev = previousSameDay(d, w);
   const prevVol = prev ? workoutVolume(d, prev.id) : null;
   const records = recordsIn(d, w.id);
-  const sets = setsOf(d, w.id).filter((x) => x.kind !== "warmup");
+  const all = setsOf(d, w.id);
+  const sets = all.filter(countsAsSet);
+  const drops = dropsBySet(all);
   const mins = Math.max(1, Math.round(((w.endedAt ? new Date(w.endedAt).getTime() : Date.now()) - new Date(w.startedAt).getTime()) / 60000));
   const unit = volume >= 1000 ? 100 : 20;
   const plates = Math.min(60, Math.floor(volume / unit));
@@ -121,7 +123,12 @@ function Summary() {
               <li key={x.id} className="flex justify-between gap-2">
                 <span className="truncate text-mute">{e?.name ?? "Exercise"}</span>
                 <span className="tnum shrink-0">
-                  {e ? weightText(e, x.weight) : fmt(x.weight ?? 0)} × {x.reps}
+                  {[x, ...(drops.get(x.id) ?? [])].map((seg, i) => (
+                    <Fragment key={seg.id}>
+                      {i > 0 && <span className="text-volt"> ↓ </span>}
+                      {e ? (i > 0 ? dropWeightText(e, seg.weight) : weightText(e, seg.weight)) : fmt(seg.weight ?? 0)} × {seg.reps}
+                    </Fragment>
+                  ))}
                 </span>
               </li>
             );

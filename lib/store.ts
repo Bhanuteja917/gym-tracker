@@ -334,6 +334,8 @@ export function logSet(opts: {
   reps: number | null;
   detail?: Record<string, unknown> | null;
   kind?: SetKind;
+  /** Log a drop: a lighter run of reps that continues this set instead of starting a new one. */
+  dropOf?: string;
 }): LoggedSet {
   const t = now();
   const d = state.data!;
@@ -343,13 +345,13 @@ export function logSet(opts: {
     workoutId: opts.workoutId,
     exerciseId: opts.exerciseId,
     position,
-    kind: opts.kind ?? "working",
+    kind: opts.dropOf ? "drop" : (opts.kind ?? "working"),
     weight: opts.weight,
     reps: opts.reps,
     rpe: null,
     doneAt: t,
     deletedAt: null,
-    detail: opts.detail ?? null,
+    detail: opts.dropOf ? { ...(opts.detail ?? {}), dropOf: opts.dropOf } : (opts.detail ?? null),
     updatedAt: t,
   };
   mutate((d, o) => ({ data: { sets: [...d.sets, s] }, outbox: { sets: { ...o.sets, [s.id]: s } } }));
@@ -364,9 +366,18 @@ export function updateSet(s: LoggedSet) {
   }));
 }
 
+/** Deletes a set and any drops that continue it. */
 export function deleteSet(id: string) {
-  const s = state.data?.sets.find((x) => x.id === id);
-  if (s) updateSet({ ...s, deletedAt: now() });
+  const d = state.data;
+  if (!d) return;
+  const t = now();
+  const gone = d.sets.filter((x) => x.id === id || x.detail?.dropOf === id).map((x) => ({ ...x, deletedAt: t, updatedAt: t }));
+  if (!gone.length) return;
+  const ids = new Set(gone.map((x) => x.id));
+  mutate((d, o) => ({
+    data: { sets: d.sets.filter((x) => !ids.has(x.id)) },
+    outbox: { sets: { ...o.sets, ...Object.fromEntries(gone.map((x) => [x.id, x])) } },
+  }));
 }
 
 export function savePlan(plan: Plan) {

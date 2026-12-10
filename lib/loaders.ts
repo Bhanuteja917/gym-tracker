@@ -153,6 +153,25 @@ export function initialState(r: Resolved, weight: number | null, detail?: Record
   }
 }
 
+/** A lighter load for a drop: strip the outer plate, or go about 20% lighter. */
+export function dropState(r: Resolved, s: LoadState): LoadState {
+  switch (s.kind) {
+    case "bar":
+      return { ...s, plates: s.plates.slice(0, -1) };
+    case "stack":
+      return { ...s, n: Math.max(1, s.n - Math.max(1, Math.round(s.n * 0.2))), addon: false };
+    case "dumbbell": {
+      const lighter = r.dumbbells.filter((x) => x < s.kg);
+      const target = lighter.filter((x) => x <= s.kg * 0.8 + 1e-9);
+      return { ...s, kg: (target.length ? target : lighter).at(-1) ?? s.kg };
+    }
+    case "bw":
+      return s.mode === "weighted" ? { ...s, mode: "bw" } : { ...s, mode: "assisted", assist: s.mode === "assisted" ? s.assist + 10 : s.assist };
+    case "dial":
+      return { ...s, kg: Math.max(0, Math.round((s.kg * 0.8) / 2.5) * 2.5) };
+  }
+}
+
 /** The value stored in sets.weight (see db/migrations/0002_loaders.sql). */
 export function weightOf(r: Resolved, s: LoadState): number {
   switch (s.kind) {
@@ -214,6 +233,11 @@ export function weightText(ex: Exercise, weight: number | null): string {
   if (ex.loader === "bodyweight") return weight > 0 ? `BW + ${fmt(weight)}` : weight < 0 ? `BW − ${fmt(-weight)}` : "BW";
   if (ex.loader === "cable" && ex.loaderConfig?.pair) return `${fmt(weight)} kg a side`;
   return `${fmt(weight)} kg`;
+}
+
+/** Shorter weight text for a drop shown right after its set ("60 kg × 6 ↓ 50 × 4"). */
+export function dropWeightText(ex: Exercise, weight: number | null): string {
+  return weightText(ex, weight).replace(/ kg$/, "");
 }
 
 /** Kilograms moved by one set, counting both dumbbells / both cable stacks and bodyweight. */

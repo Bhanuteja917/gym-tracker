@@ -2,15 +2,15 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { ExercisePicker } from "@/components/ExercisePicker";
 import { Glyph } from "@/components/Glyph";
 import { LoaderSheet } from "@/components/LoaderSheet";
 import { Gate } from "@/components/Shell";
 import { Disc } from "@/components/ui";
 import { clock } from "@/lib/day";
-import { lastTime, latestBodyweight, previousSameDay, stationsFor, workoutVolume, type Station } from "@/lib/derive";
-import { fmt, thousands, weightText } from "@/lib/loaders";
+import { countsAsSet, dropParent, lastTime, latestBodyweight, previousSameDay, setsOf, stationsFor, workoutVolume, type Station } from "@/lib/derive";
+import { detailOf, dropState, dropWeightText, fmt, initialState, resolve, thousands, weightOf, weightText } from "@/lib/loaders";
 import { deleteSet, discardWorkout, finishWorkout, logSet, updateSet, useAppState } from "@/lib/store";
 import type { Data, LoggedSet, Workout } from "@/lib/types";
 
@@ -52,7 +52,8 @@ function Session() {
   return <ActiveSession d={d} w={w} />;
 }
 
-type Open = { station: Station; edit?: LoggedSet } | null;
+/** The loader sheet: a new set, a set or drop being edited, or a new drop on `dropOn`. */
+type Open = { station: Station; edit?: LoggedSet; dropOn?: LoggedSet } | null;
 
 function ActiveSession({ d, w }: { d: Data; w: Workout }) {
   const router = useRouter();
@@ -74,6 +75,8 @@ function ActiveSession({ d, w }: { d: Data; w: Workout }) {
   const firstOpen = stations.find((st) => st.sets.length < target(st));
   const current = stations.find((st) => st.exercise.id === focus) ?? firstOpen ?? null;
   const resting = restUntil != null && restUntil > now;
+  const lastSet = [...setsOf(d, w.id)].reverse().find(countsAsSet) ?? null;
+  const lastStation = lastSet ? (stations.find((st) => st.exercise.id === lastSet.exerciseId) ?? null) : null;
 
   useEffect(() => {
     if (restUntil != null && restUntil <= now) {
@@ -89,6 +92,32 @@ function ActiveSession({ d, w }: { d: Data; w: Workout }) {
     const reps = st.item?.repMax ?? st.item?.repMin ?? last?.sets[0].reps ?? 8;
     if (last) return { weight: last.sets[0].weight, detail: last.sets[0].detail, reps };
     return { weight: st.item?.targetWeight ?? null, detail: null, reps };
+  };
+
+  /** Start a drop from wherever the set (or its last drop) left off, a bit lighter. */
+  const dropPrefill = (st: Station, parent: LoggedSet) => {
+    const from = (st.drops.get(parent.id) ?? []).at(-1) ?? parent;
+    const r = resolve(st.exercise, d.profile.gym, bw);
+    const next = dropState(r, initialState(r, from.weight, from.detail));
+    return { weight: weightOf(r, next), detail: detailOf(r, next), reps: Math.max(1, Math.round((from.reps ?? 8) / 2)), from };
+  };
+
+  const setNumber = (st: Station, set: LoggedSet) => {
+    const parentId = dropParent(set);
+    if (!parentId) return `Set ${st.sets.indexOf(set) + 1}`;
+    const n = st.sets.findIndex((x) => x.id === parentId) + 1;
+    return `Set ${n || "?"} · drop ${(st.drops.get(parentId) ?? []).indexOf(set) + 1}`;
+  };
+
+  const sheetFor = (o: NonNullable<Open>) => {
+    const st = o.station;
+    if (o.edit) return { eyebrow: setNumber(st, o.edit), lastText: lastText(st), weight: o.edit.weight, detail: o.edit.detail, reps: o.edit.reps ?? 8 };
+    if (o.dropOn) {
+      const { from, ...pf } = dropPrefill(st, o.dropOn);
+      const k = (st.drops.get(o.dropOn.id)?.length ?? 0) + 1;
+      return { eyebrow: `Set ${st.sets.indexOf(o.dropOn) + 1} · drop ${k}`, lastText: `Dropping from ${weightText(st.exercise, from.weight)} × ${from.reps ?? "?"}`, ...pf };
+    }
+    return { eyebrow: `Set ${st.sets.length + 1} of ${Math.max(target(st), st.sets.length + 1)}`, lastText: lastText(st), ...prefill(st) };
   };
 
   const lastText = (st: Station) => {
@@ -132,6 +161,33 @@ function ActiveSession({ d, w }: { d: Data; w: Workout }) {
         )}
       </div>
 
+      {lastSet && lastStation && (
+        <div className="flex items-center gap-3 rounded-2xl bg-card py-2.5 pl-3.5 pr-2.5">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="eyebrow truncate text-mute">
+              Last set · {lastStation.exercise.name}
+            </span>
+            <span className="tnum flex flex-wrap items-center text-[15px] font-bold">
+              {[lastSet, ...(lastStation.drops.get(lastSet.id) ?? [])].map((x, i) => (
+                <Fragment key={x.id}>
+                  {i > 0 && (
+                    <span className="px-0.5 text-volt" aria-label="dropped to">
+                      ↓
+                    </span>
+                  )}
+                  <button onClick={() => setOpen({ station: lastStation, edit: x })} aria-label={`Edit ${setNumber(lastStation, x)}`} className="-my-1 rounded-md px-1 py-1 active:bg-bg">
+                    {i > 0 ? dropWeightText(lastStation.exercise, x.weight) : weightText(lastStation.exercise, x.weight)} × {x.reps}
+                  </button>
+                </Fragment>
+              ))}
+            </span>
+          </div>
+          <button onClick={() => setOpen({ station: lastStation, dropOn: lastSet })} className="h-11 shrink-0 rounded-xl border-2 border-volt px-3.5 text-[13px] font-extrabold text-volt">
+            ↓ Drop
+          </button>
+        </div>
+      )}
+
       <div className="flex flex-col gap-2">
         {stations.map((st) => {
           const isCur = current?.exercise.id === st.exercise.id;
@@ -148,7 +204,7 @@ function ActiveSession({ d, w }: { d: Data; w: Workout }) {
                   </span>
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
                     <span className="truncate font-bold">{st.exercise.name}</span>
-                    <SetDiscs discs={discs} current={st.sets.length} onTap={(set) => setOpen({ station: st, edit: set })} />
+                    <SetDiscs discs={discs} drops={st.drops} current={st.sets.length} onTap={(set) => setOpen({ station: st, edit: set })} />
                   </div>
                   {resting && <span className="tnum text-[13px] font-bold text-warn">Rest {clock(restUntil! - now)}</span>}
                 </div>
@@ -168,7 +224,10 @@ function ActiveSession({ d, w }: { d: Data; w: Workout }) {
                 <span className="truncate font-bold">{st.exercise.name}</span>
                 <span className="flex gap-1">
                   {discs.map((set, i) => (
-                    <Disc key={i} done={!!set} />
+                    <Fragment key={i}>
+                      <Disc done={!!set} />
+                      {set && (st.drops.get(set.id) ?? []).map((x) => <DropDot key={x.id} />)}
+                    </Fragment>
                   ))}
                 </span>
               </span>
@@ -216,14 +275,12 @@ function ActiveSession({ d, w }: { d: Data; w: Workout }) {
 
       {open && (
         <LoaderSheet
-          key={open.edit?.id ?? open.station.exercise.id + open.station.sets.length}
+          key={open.edit?.id ?? (open.dropOn ? `drop-${open.dropOn.id}-${open.station.drops.get(open.dropOn.id)?.length ?? 0}` : open.station.exercise.id + open.station.sets.length)}
           exercise={open.station.exercise}
           gym={d.profile.gym}
           bodyweight={bw}
-          eyebrow={open.edit ? `Set ${open.station.sets.indexOf(open.edit) + 1}` : `Set ${open.station.sets.length + 1} of ${Math.max(target(open.station), open.station.sets.length + 1)}`}
-          lastText={lastText(open.station)}
           mode={open.edit ? "edit" : "log"}
-          {...(open.edit ? { weight: open.edit.weight, detail: open.edit.detail, reps: open.edit.reps ?? 8 } : prefill(open.station))}
+          {...sheetFor(open)}
           onClose={() => setOpen(null)}
           onDelete={
             open.edit
@@ -235,7 +292,11 @@ function ActiveSession({ d, w }: { d: Data; w: Workout }) {
           }
           onLog={(r) => {
             if (open.edit) {
-              updateSet({ ...open.edit, weight: r.weight, reps: r.reps, detail: r.detail });
+              const parentId = dropParent(open.edit);
+              updateSet({ ...open.edit, weight: r.weight, reps: r.reps, detail: parentId ? { ...r.detail, dropOf: parentId } : r.detail });
+            } else if (open.dropOn) {
+              logSet({ workoutId: w.id, exerciseId: open.station.exercise.id, weight: r.weight, reps: r.reps, detail: r.detail, dropOf: open.dropOn.id });
+              setRestUntil(Date.now() + (open.station.item?.restSeconds ?? DEFAULT_REST) * 1000);
             } else {
               logSet({ workoutId: w.id, exerciseId: open.station.exercise.id, weight: r.weight, reps: r.reps, detail: r.detail });
               setRestUntil(Date.now() + (open.station.item?.restSeconds ?? DEFAULT_REST) * 1000);
@@ -260,14 +321,26 @@ function ActiveSession({ d, w }: { d: Data; w: Workout }) {
   );
 }
 
-function SetDiscs({ discs, current, onTap }: { discs: (LoggedSet | undefined)[]; current: number; onTap: (s: LoggedSet) => void }) {
+/** A drop that continues the set before it: a smaller disc tucked against it. */
+function DropDot() {
+  return <span className="-ml-0.5 inline-block h-2 w-2 rounded-full bg-volt/70" aria-hidden="true" />;
+}
+
+function SetDiscs({ discs, drops, current, onTap }: { discs: (LoggedSet | undefined)[]; drops: Map<string, LoggedSet[]>; current: number; onTap: (s: LoggedSet) => void }) {
   return (
     <span className="flex flex-wrap items-center gap-1">
       {discs.map((set, i) =>
         set ? (
-          <button key={set.id} onClick={() => onTap(set)} aria-label={`Edit set ${i + 1}: ${fmt(set.weight ?? 0)} × ${set.reps}`} className="-m-1 p-1">
-            <Disc done />
-          </button>
+          <Fragment key={set.id}>
+            <button onClick={() => onTap(set)} aria-label={`Edit set ${i + 1}: ${fmt(set.weight ?? 0)} × ${set.reps}`} className="-m-1 p-1">
+              <Disc done />
+            </button>
+            {(drops.get(set.id) ?? []).map((x, k) => (
+              <button key={x.id} onClick={() => onTap(x)} aria-label={`Edit set ${i + 1} drop ${k + 1}: ${fmt(x.weight ?? 0)} × ${x.reps}`} className="-m-1 p-1">
+                <DropDot />
+              </button>
+            ))}
+          </Fragment>
         ) : (
           <Disc key={i} done={false} current={i === current} />
         ),

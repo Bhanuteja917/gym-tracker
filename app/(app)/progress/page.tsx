@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo } from "react";
 import { Gate } from "@/components/Shell";
 import { addDays, localDay, parseDay } from "@/lib/day";
-import { exerciseMap, GROUPS, setsPerGroup } from "@/lib/derive";
+import { countsAsSet, exerciseMap, GROUPS, setsPerGroup } from "@/lib/derive";
 import { e1rm, fmt, thousands } from "@/lib/loaders";
 import { useAppState } from "@/lib/store";
 import type { Data } from "@/lib/types";
@@ -105,7 +105,7 @@ function Progress() {
         )}
       </section>
 
-      <span className="text-center text-xs text-dim">{thousands(d.sets.length)} sets in the last 120 days</span>
+      <span className="text-center text-xs text-dim">{thousands(d.sets.filter(countsAsSet).length)} sets in the last 120 days</span>
     </div>
   );
 }
@@ -116,7 +116,7 @@ function topLifts(d: Data) {
   const by = new Map<string, { t: string; v: number }[]>();
   for (const s of d.sets) {
     const e = ex.get(s.exerciseId);
-    if (!e || s.weight == null || !s.reps || s.kind === "warmup" || e.loader === "bodyweight") continue;
+    if (!e || s.weight == null || !s.reps || !countsAsSet(s) || e.loader === "bodyweight") continue;
     const list = by.get(e.id) ?? [];
     list.push({ t: start.get(s.workoutId) ?? "", v: e1rm(s.weight, s.reps) });
     by.set(e.id, list);
