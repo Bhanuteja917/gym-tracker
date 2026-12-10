@@ -1,0 +1,14 @@
+@import "tailwindcss";
+
+/* Placeholder tokens until a design direction is picked. */
+@theme {
+  --color-paper: #f7f5f0;
+  --color-ink: #16181d;
+  --color-muted: #6b6f76;
+  --color-accent: #2a4fd6;
+}
+
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
