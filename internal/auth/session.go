@@ -21,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/bhanuteja917/setstack/internal/db"
+	"github.com/bhanuteja917/setstack/internal/httpx"
 )
 
 // Cookie names Better Auth uses; the __Secure- form is used over HTTPS.
@@ -88,4 +89,19 @@ func CurrentUser(ctx context.Context, r *http.Request) (*User, error) {
 		return nil, err
 	}
 	return &u, nil
+}
+
+// Require returns the signed-in user, or writes a 401/500 JSON error and
+// returns false.
+func Require(w http.ResponseWriter, r *http.Request) (*User, bool) {
+	u, err := CurrentUser(r.Context(), r)
+	if errors.Is(err, ErrNoSession) {
+		httpx.Error(w, http.StatusUnauthorized, "not signed in")
+		return nil, false
+	}
+	if err != nil {
+		httpx.Error(w, http.StatusInternalServerError, "could not load session")
+		return nil, false
+	}
+	return u, true
 }
