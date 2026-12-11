@@ -11,7 +11,7 @@
     "check": "npm run typecheck && go vet ./... && go test ./..."
   },
   "engines": {
-    "node": ">=22"
+    "node": "22.x"
   },
   "dependencies": {
     "better-auth": "^1.7.30",

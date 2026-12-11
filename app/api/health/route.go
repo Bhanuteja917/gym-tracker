@@ -6,17 +6,21 @@ import (
 
 	"github.com/bhanuteja917/setstack/internal/db"
 	"github.com/bhanuteja917/setstack/internal/httpx"
+	"github.com/bhanuteja917/setstack/internal/runtimeguard"
 )
 
 // GET /api/health reports that the Go process is up and can reach Postgres.
 func GET(w http.ResponseWriter, r *http.Request) {
-	pool, err := db.Pool(r.Context())
+	defer runtimeguard.Track("health")()
+	ctx, cancel := db.WithTimeout(r.Context())
+	defer cancel()
+	pool, err := db.Pool()
 	if err != nil {
 		httpx.Error(w, http.StatusServiceUnavailable, err.Error())
 		return
 	}
 	var version string
-	if err := pool.QueryRow(r.Context(), "SELECT current_setting('server_version')").Scan(&version); err != nil {
+	if err := pool.QueryRow(ctx, "SELECT current_setting('server_version')").Scan(&version); err != nil {
 		httpx.Error(w, http.StatusServiceUnavailable, "database unreachable")
 		return
 	}
