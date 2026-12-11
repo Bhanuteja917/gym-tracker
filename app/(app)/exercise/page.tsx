@@ -6,7 +6,9 @@ import { Suspense, useMemo, useState } from "react";
 import { Glyph, Icon, ICON } from "@/components/Glyph";
 import { Gate } from "@/components/Shell";
 import { Segmented, Stepper } from "@/components/ui";
-import { countsAsSet, MUSCLE_LABEL } from "@/lib/derive";
+import { BodyMap, exerciseHeat } from "@/components/BodyMap";
+import { countsAsSet } from "@/lib/derive";
+import { MUSCLE } from "@/lib/muscles";
 import { ATTACHMENTS, DEFAULT_GYM, e1rm, fmt, LOADER_LABEL, weightText } from "@/lib/loaders";
 import { saveOwnExercise, savePref, useAppState } from "@/lib/store";
 import type { Data, Exercise, LoaderConfig, LoaderKind } from "@/lib/types";
@@ -80,7 +82,6 @@ function Setup({ d, e }: { d: Data; e: Exercise }) {
     return { points, bestSet };
   }, [d, e.id]);
 
-  const muscles = (list: string[]) => [...new Set(list.map((m) => MUSCLE_LABEL[m] ?? m))];
 
   return (
     <div className="flex flex-1 flex-col gap-4 px-[18px] pb-10 pt-4">
@@ -126,19 +127,39 @@ function Setup({ d, e }: { d: Data; e: Exercise }) {
 
       <div className="flex flex-col gap-2">
         <h1 className="display text-[32px]">{e.name}</h1>
-        <div className="flex flex-wrap gap-1.5">
-          {muscles(e.primaryMuscles).map((m) => (
-            <span key={m} className="flex h-[30px] items-center rounded-full bg-volt px-3 text-[13px] font-bold text-bg">
-              {m}
-            </span>
-          ))}
-          {muscles(e.secondaryMuscles).map((m) => (
-            <span key={m} className="flex h-[30px] items-center rounded-full bg-card px-3 text-[13px] font-bold">
-              {m}
-            </span>
-          ))}
-        </div>
       </div>
+
+      {(e.primaryMuscles.length > 0 || e.secondaryMuscles.length > 0) && (
+        <section className="flex flex-col gap-3 rounded-2xl bg-card p-4">
+          <div className="flex items-baseline justify-between">
+            <span className="eyebrow text-mute">Muscles it trains</span>
+            <Link href={`/muscles?m=${e.primaryMuscles[0] ?? e.secondaryMuscles[0]}`} className="text-[13px] text-mute underline">
+              Muscle map
+            </Link>
+          </div>
+          <div className="mx-auto w-full max-w-[300px]">
+            <BodyMap heat={exerciseHeat(e.primaryMuscles, e.secondaryMuscles)} />
+          </div>
+          {[
+            { label: "Main", list: e.primaryMuscles, cls: "bg-volt text-bg" },
+            { label: "Helps", list: e.secondaryMuscles.filter((m) => !e.primaryMuscles.includes(m)), cls: "bg-bg" },
+          ].map(
+            (row) =>
+              row.list.length > 0 && (
+                <div key={row.label} className="flex items-start gap-2">
+                  <span className="w-12 shrink-0 pt-1.5 text-xs font-bold text-mute">{row.label}</span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {row.list.map((m) => (
+                      <Link key={m} href={`/muscles?m=${m}`} className={`flex h-[30px] items-center rounded-full px-3 text-[13px] font-bold ${row.cls}`}>
+                        {MUSCLE[m]?.name ?? m}
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              ),
+          )}
+        </section>
+      )}
 
       <div className="flex flex-col gap-3 rounded-2xl bg-card p-4">
         <span className="eyebrow text-mute">Equipment · picks the loader</span>

@@ -3,8 +3,11 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Gate } from "@/components/Shell";
-import { addDays, dayLabel, localDay, parseDay } from "@/lib/day";
-import { countsAsSet, exerciseMap, GROUPS, setsPerGroup, workoutVolume } from "@/lib/derive";
+import { dayLabel, localDay, weekStart } from "@/lib/day";
+import { useRouter } from "next/navigation";
+import { BodyMap } from "@/components/BodyMap";
+import { countsAsSet, exerciseMap, setsFor, setsPerMuscle, workoutVolume } from "@/lib/derive";
+import { GROUP, musclesIn, REGIONS } from "@/lib/muscles";
 import { e1rm, fmt, thousands } from "@/lib/loaders";
 import { useAppState } from "@/lib/store";
 import type { Data } from "@/lib/types";
@@ -17,19 +20,12 @@ export default function ProgressPage() {
   );
 }
 
-/** Monday-based start of the current week. */
-function weekStart(day: string, starts = 1) {
-  const wd = parseDay(day).getDay();
-  return addDays(day, -((wd - starts + 7) % 7));
-}
-
-const TARGET = 10; // working sets per muscle group per week
+const WEEK_FULL = 10; // sets a week that colors a muscle fully
 
 function Progress() {
   const d = useAppState().data!;
   const today = localDay();
   const from = weekStart(today, d.profile.weekStarts ?? 1);
-  const perGroup = setsPerGroup(d, from, today);
   const sessions = d.workouts.filter((w) => w.day >= from && w.endedAt).length;
   const planned = d.plan.days.length;
   const lifts = useMemo(() => topLifts(d), [d]);
@@ -47,27 +43,7 @@ function Progress() {
 
       <History d={d} />
 
-      <section className="flex flex-col gap-2 rounded-2xl bg-card p-4">
-        <span className="eyebrow text-mute">Sets per muscle this week</span>
-        {GROUPS.map((g) => {
-          const n = perGroup.get(g.id) ?? 0;
-          const blocks = Math.max(TARGET, Math.ceil(n));
-          return (
-            <div key={g.id} className="flex items-center gap-2 text-[13px]">
-              <span className="w-[74px] shrink-0 font-semibold">{g.label}</span>
-              <span className="flex flex-1 gap-[2px]" aria-label={`${fmt(n)} of ${TARGET} sets`}>
-                {Array.from({ length: Math.min(blocks, 20) }, (_, i) => (
-                  <span key={i} className={`h-3 flex-1 rounded-[2px] ${i < Math.floor(n) ? (i >= TARGET ? "bg-good" : "bg-volt") : i < n ? "bg-volt/50" : "border border-line"}`} />
-                ))}
-              </span>
-              <span className="tnum w-10 shrink-0 text-right text-mute">
-                {fmt(n)}/{TARGET}
-              </span>
-            </div>
-          );
-        })}
-        <span className="text-xs text-dim">A main muscle counts a full set, a helper muscle half.</span>
-      </section>
+      <MusclesThisWeek d={d} from={from} today={today} />
 
       <section className="flex flex-col gap-2">
         <span className="eyebrow text-mute">Strength, best estimated 1-rep max</span>
@@ -140,6 +116,55 @@ function History({ d }: { d: Data }) {
           {all ? "Show fewer" : `Show all ${list.length}`}
         </button>
       )}
+    </section>
+  );
+}
+
+/** This week's sets on the body, then per region with its gym groups. */
+function MusclesThisWeek({ d, from, today }: { d: Data; from: string; today: string }) {
+  const router = useRouter();
+  const [open, setOpen] = useState<string | null>(null);
+  const week = useMemo(() => setsPerMuscle(d, from, today), [d, from, today]);
+  const heat = Object.fromEntries(Object.entries(week).map(([m, n]) => [m, Math.min(1, n / WEEK_FULL)]));
+  const rows = REGIONS.map((r) => ({ r, n: setsFor(d, from, today, musclesIn(r.id, "region")) }));
+  const max = Math.max(1, ...rows.map((x) => x.n));
+  return (
+    <section className="flex flex-col gap-3 rounded-2xl bg-card p-4">
+      <div className="flex items-baseline justify-between">
+        <span className="eyebrow text-mute">Muscles this week</span>
+        <Link href="/muscles" className="text-[13px] text-mute underline">
+          Muscle map
+        </Link>
+      </div>
+      <div className="mx-auto w-full max-w-[300px]">
+        <BodyMap heat={heat} onPick={(ref) => router.push(`/muscles?m=${ref.id}`)} />
+      </div>
+      <span className="-mt-1 text-center text-xs text-dim">Brighter means more sets · full at {WEEK_FULL} · tap a muscle</span>
+      <div className="flex flex-col">
+        {rows.map(({ r, n }) => (
+          <div key={r.id} className="flex flex-col">
+            <button onClick={() => setOpen((o) => (o === r.id ? null : r.id))} aria-expanded={open === r.id} className="flex h-10 items-center gap-2 text-left text-[13px]">
+              <span className="w-[74px] shrink-0 font-semibold">{r.name}</span>
+              <span className="h-2.5 flex-1 overflow-hidden rounded-full bg-bg">
+                <span className="block h-full rounded-full bg-volt" style={{ width: `${(n / max) * 100}%` }} />
+              </span>
+              <span className="tnum w-14 shrink-0 text-right text-mute">{fmt(n)} sets</span>
+              <span className={`shrink-0 text-dim transition-transform ${open === r.id ? "rotate-90" : ""}`}>›</span>
+            </button>
+            {open === r.id && (
+              <div className="mb-2 flex flex-col gap-1 rounded-xl bg-bg p-2.5">
+                {r.groups.map((gid) => (
+                  <Link key={gid} href={`/muscles?g=${gid}`} className="flex items-center justify-between text-[13px]">
+                    <span>{GROUP[gid].name}</span>
+                    <span className="tnum text-mute">{fmt(setsFor(d, from, today, GROUP[gid].muscles))} sets</span>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+      <span className="text-xs text-dim">A set counts fully for its main muscles and half for helpers.</span>
     </section>
   );
 }

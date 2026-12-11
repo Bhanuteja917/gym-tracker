@@ -142,59 +142,42 @@ export function recordsIn(d: Data, workoutId: string): Record_[] {
   return out;
 }
 
-/** Working sets per muscle group for a date range (primary muscles count 1, secondary 0.5). */
-export const GROUPS: { id: string; label: string; muscles: string[] }[] = [
-  { id: "chest", label: "Chest", muscles: ["chest-upper", "chest-lower", "serratus"] },
-  { id: "shoulders", label: "Shoulders", muscles: ["delt-front", "delt-side", "delt-rear"] },
-  { id: "back", label: "Back", muscles: ["lats", "teres-major", "rhomboids", "traps-mid", "traps-lower", "traps-upper", "erectors", "rotator-cuff"] },
-  { id: "arms", label: "Arms", muscles: ["biceps", "brachialis", "triceps-long", "triceps-lateral", "forearm-flexors", "forearm-extensors"] },
-  { id: "core", label: "Core", muscles: ["abs-upper", "abs-lower", "obliques"] },
-  { id: "glutes", label: "Glutes", muscles: ["glute-max", "glute-med"] },
-  { id: "legs", label: "Legs", muscles: ["quad-rf", "quad-vl", "quad-vm", "adductors", "hip-flexors", "ham-bf", "ham-semi", "calf-gastroc", "calf-soleus", "tibialis"] },
-];
-
-export const MUSCLE_LABEL: Record<string, string> = {
-  "chest-upper": "Upper chest", "chest-lower": "Chest", serratus: "Serratus",
-  "delt-front": "Front delts", "delt-side": "Side delts", "delt-rear": "Rear delts",
-  "traps-upper": "Upper traps", "traps-mid": "Mid traps", "traps-lower": "Lower traps", rhomboids: "Rhomboids",
-  lats: "Lats", "teres-major": "Teres major", "rotator-cuff": "Rotator cuff", erectors: "Lower back",
-  biceps: "Biceps", brachialis: "Brachialis", "triceps-long": "Triceps", "triceps-lateral": "Triceps",
-  "forearm-flexors": "Forearms", "forearm-extensors": "Forearms",
-  "abs-upper": "Abs", "abs-lower": "Abs", obliques: "Obliques",
-  "glute-max": "Glutes", "glute-med": "Glute med",
-  "quad-rf": "Quads", "quad-vl": "Quads", "quad-vm": "Quads", adductors: "Adductors", "hip-flexors": "Hip flexors",
-  "ham-bf": "Hamstrings", "ham-semi": "Hamstrings", "calf-gastroc": "Calves", "calf-soleus": "Calves",
-  tibialis: "Tibialis", "neck-scm": "Neck",
-};
-
-/** Distinct readable muscle names for a list of exercises' primary muscles. */
-export function musclesHit(exercises: Exercise[]): { primary: string[]; secondary: string[] } {
-  const p = new Set<string>();
-  const s = new Set<string>();
-  for (const e of exercises) {
-    e.primaryMuscles.forEach((m) => p.add(MUSCLE_LABEL[m] ?? m));
-  }
-  for (const e of exercises) {
-    e.secondaryMuscles.forEach((m) => {
-      const l = MUSCLE_LABEL[m] ?? m;
-      if (!p.has(l)) s.add(l);
-    });
-  }
-  return { primary: [...p], secondary: [...s] };
+/** Map heat for a list of exercises: main muscles full, helper-only muscles about half. */
+export function heatOf(exercises: Exercise[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const e of exercises) for (const m of e.secondaryMuscles) out[m] = Math.max(out[m] ?? 0, 0.42);
+  for (const e of exercises) for (const m of e.primaryMuscles) out[m] = 1;
+  return out;
 }
 
-export function setsPerGroup(d: Data, fromDay: string, toDay: string): Map<string, number> {
+/** The exercise behind every counted set in a date range. */
+function setExercises(d: Data, fromDay: string, toDay: string): Exercise[] {
   const ex = exerciseMap(d);
   const inRange = new Set(d.workouts.filter((w) => w.day >= fromDay && w.day <= toDay).map((w) => w.id));
-  const out = new Map<string, number>(GROUPS.map((g) => [g.id, 0]));
-  for (const s of d.sets) {
-    if (!inRange.has(s.workoutId) || !countsAsSet(s)) continue;
-    const e = ex.get(s.exerciseId);
-    if (!e) continue;
-    for (const g of GROUPS) {
-      if (e.primaryMuscles.some((m) => g.muscles.includes(m))) out.set(g.id, out.get(g.id)! + 1);
-      else if (e.secondaryMuscles.some((m) => g.muscles.includes(m))) out.set(g.id, out.get(g.id)! + 0.5);
-    }
+  return d.sets.filter((s) => inRange.has(s.workoutId) && countsAsSet(s)).flatMap((s) => ex.get(s.exerciseId) ?? []);
+}
+
+/**
+ * Sets that trained some muscles in a date range. A set counts once: fully when
+ * one of the muscles is a main muscle of the exercise, half when only a helper.
+ */
+export function setsFor(d: Data, fromDay: string, toDay: string, muscles: string[]): number {
+  const want = new Set(muscles);
+  let n = 0;
+  for (const e of setExercises(d, fromDay, toDay)) {
+    if (e.primaryMuscles.some((m) => want.has(m))) n += 1;
+    else if (e.secondaryMuscles.some((m) => want.has(m))) n += 0.5;
+  }
+  return n;
+}
+
+/** Sets per muscle in a date range, counted the same way as setsFor. */
+export function setsPerMuscle(d: Data, fromDay: string, toDay: string): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const e of setExercises(d, fromDay, toDay)) {
+    const main = new Set(e.primaryMuscles);
+    for (const m of main) out[m] = (out[m] ?? 0) + 1;
+    for (const m of new Set(e.secondaryMuscles)) if (!main.has(m)) out[m] = (out[m] ?? 0) + 0.5;
   }
   return out;
 }

@@ -7,7 +7,9 @@ import { Glyph, Icon, ICON } from "@/components/Glyph";
 import { Gate } from "@/components/Shell";
 import { CloseButton, Sheet } from "@/components/ui";
 import { localDay, parseDay, prettyDay, WEEKDAYS } from "@/lib/day";
-import { exerciseMap, lastTime, latestBodyweight, musclesHit, previousSameDay, todaysPlanDay, workoutVolume } from "@/lib/derive";
+import { BodyMap } from "@/components/BodyMap";
+import { exerciseMap, heatOf, lastTime, latestBodyweight, previousSameDay, todaysPlanDay, workoutVolume } from "@/lib/derive";
+import { groupsOf } from "@/lib/muscles";
 import { fmt, thousands, weightText } from "@/lib/loaders";
 import { logBodyweight, setSwap, startWorkout, useAppState } from "@/lib/store";
 import type { Data, PlanDay, PlanItem } from "@/lib/types";
@@ -123,7 +125,12 @@ function PlanToday({ d, day, swapped, onSwap, onStart, hasActive }: { d: Data; d
   const prev = previousSameDay(d, { id: "", planDayId: day.id, title: day.title });
   const prevVol = prev ? workoutVolume(d, prev.id) : 0;
   const totalSets = items.reduce((t, it) => t + it.targetSets, 0);
-  const hits = useMemo(() => musclesHit(items.map((it) => ex.get(it.exerciseId)!)), [items, ex]);
+  const hits = useMemo(() => {
+    const list = items.map((it) => ex.get(it.exerciseId)!);
+    const main = groupsOf(list.flatMap((e) => e.primaryMuscles));
+    const helps = groupsOf(list.flatMap((e) => e.secondaryMuscles)).filter((g) => !main.includes(g));
+    return { heat: heatOf(list), main, helps };
+  }, [items, ex]);
 
   return (
     <>
@@ -176,20 +183,25 @@ function PlanToday({ d, day, swapped, onSwap, onStart, hasActive }: { d: Data; d
         )}
       </div>
 
-      {hits.primary.length > 0 && (
+      {hits.main.length > 0 && (
         <div className="flex flex-col gap-2">
           <span className="eyebrow text-mute">Hits today</span>
-          <div className="flex flex-wrap gap-1.5">
-            {hits.primary.map((m) => (
-              <span key={m} className="flex h-[30px] items-center rounded-full bg-volt px-3 text-[13px] font-bold text-bg">
-                {m}
-              </span>
-            ))}
-            {hits.secondary.slice(0, 4).map((m) => (
-              <span key={m} className="flex h-[30px] items-center rounded-full bg-card px-3 text-[13px] font-bold">
-                {m}
-              </span>
-            ))}
+          <div className="flex items-center gap-3">
+            <Link href="/muscles" aria-label="Open the muscle map" className="w-[132px] shrink-0">
+              <BodyMap heat={hits.heat} captions={false} />
+            </Link>
+            <div className="flex flex-wrap gap-1.5">
+              {hits.main.map((g) => (
+                <Link key={g.id} href={`/muscles?g=${g.id}`} className="flex h-[30px] items-center rounded-full bg-volt px-3 text-[13px] font-bold text-bg">
+                  {g.name}
+                </Link>
+              ))}
+              {hits.helps.slice(0, 4).map((g) => (
+                <Link key={g.id} href={`/muscles?g=${g.id}`} className="flex h-[30px] items-center rounded-full bg-card px-3 text-[13px] font-bold">
+                  {g.name}
+                </Link>
+              ))}
+            </div>
           </div>
         </div>
       )}

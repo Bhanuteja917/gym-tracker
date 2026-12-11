@@ -18,6 +18,12 @@ export function addDays(day: string, n: number): string {
   return localDay(d);
 }
 
+/** First day of the week containing `day` (weekStarts: 0 = Sunday, 1 = Monday). */
+export function weekStart(day: string, weekStarts = 1): string {
+  const wd = parseDay(day).getDay();
+  return addDays(day, -((wd - weekStarts + 7) % 7));
+}
+
 export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 export const WEEKDAY_SHORT = ["S", "M", "T", "W", "T", "F", "S"];
 

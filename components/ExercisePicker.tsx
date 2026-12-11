@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { uuid } from "@/lib/day";
-import { MUSCLE_LABEL } from "@/lib/derive";
+import { groupsOf, MUSCLES } from "@/lib/muscles";
 import { LOADER_LABEL } from "@/lib/loaders";
 import { saveOwnExercise } from "@/lib/store";
 import type { Exercise, LoaderKind } from "@/lib/types";
@@ -17,7 +17,7 @@ export function ExercisePicker({ exercises, onPick, onClose, title = "Add an exe
   const list = useMemo(() => {
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     return exercises.filter((e) => {
-      const hay = `${e.name} ${LOADER_LABEL[e.loader]} ${e.primaryMuscles.map((m) => MUSCLE_LABEL[m] ?? m).join(" ")}`.toLowerCase();
+      const hay = `${e.name} ${LOADER_LABEL[e.loader]} ${groupsOf(e.primaryMuscles).map((g) => g.name).join(" ")} ${MUSCLES.filter((m) => e.primaryMuscles.includes(m.id)).map((m) => m.name).join(" ")}`.toLowerCase();
       return words.every((w) => hay.includes(w));
     });
   }, [exercises, q]);
@@ -53,7 +53,7 @@ export function ExercisePicker({ exercises, onPick, onClose, title = "Add an exe
                 <span className="truncate font-bold">{e.name}</span>
                 <span className="truncate text-[13px] text-mute">
                   {LOADER_LABEL[e.loader]}
-                  {e.primaryMuscles.length ? ` · ${[...new Set(e.primaryMuscles.map((m) => MUSCLE_LABEL[m] ?? m))].join(", ")}` : ""}
+                  {e.primaryMuscles.length ? ` · ${groupsOf(e.primaryMuscles).map((g) => g.name).join(", ")}` : ""}
                 </span>
               </span>
             </button>
