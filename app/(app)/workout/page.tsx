@@ -9,12 +9,32 @@ import { Gate } from "@/components/Shell";
 import { SetPanel, type PanelMode, type SetValues } from "@/components/SetPanel";
 import { CloseButton, Sheet } from "@/components/ui";
 import { clock, dayLabel } from "@/lib/day";
+import { beep } from "@/lib/sound";
 import { dropParent, dropsBySet, lastTime, latestBodyweight, stationsFor, workoutVolume, type Station } from "@/lib/derive";
 import { detailOf, dropState, dropWeightText, initialState, LOADER_SHORT, resolve, thousands, weightOf, weightText } from "@/lib/loaders";
 import { deleteSet, discardWorkout, finishWorkout, logSet, updateSet, useAppState } from "@/lib/store";
-import type { Data, Exercise, LoggedSet, Workout } from "@/lib/types";
+import { DEFAULT_REST, type Data, type Exercise, type LoggedSet, type Workout } from "@/lib/types";
 
-const DEFAULT_REST = 90;
+type Rest = { workoutId: string; until: number; total: number; label: string };
+const REST_KEY = "setstack:rest";
+
+/** The running rest timer survives a reload or the phone locking. */
+function loadRest(workoutId: string): Rest | null {
+  try {
+    const r = JSON.parse(localStorage.getItem(REST_KEY) ?? "null") as Rest | null;
+    return r && r.workoutId === workoutId && r.until > Date.now() ? r : null;
+  } catch {
+    return null;
+  }
+}
+function storeRest(r: Rest | null) {
+  try {
+    if (r) localStorage.setItem(REST_KEY, JSON.stringify(r));
+    else localStorage.removeItem(REST_KEY);
+  } catch {
+    // Storage blocked: the timer still runs in memory.
+  }
+}
 
 export default function WorkoutPage() {
   return (
@@ -75,7 +95,14 @@ function ActiveSession({ d, w, review }: { d: Data; w: Workout; review: boolean 
   const [openSetId, setOpenSetId] = useState<string | null>(null);
   const [editId, setEditId] = useState<string | null>(null);
   const [moreFor, setMoreFor] = useState<string | null>(null);
-  const [restUntil, setRestUntil] = useState<number | null>(null);
+  const [rest, setRestState] = useState<Rest | null>(() => (review ? null : loadRest(w.id)));
+  const setRest = (r: Rest | null) => {
+    setRestState(r);
+    storeRest(r);
+  };
+  const startRest = (seconds: number, label: string) => setRest(seconds > 0 ? { workoutId: w.id, until: Date.now() + seconds * 1000, total: seconds, label } : null);
+  const restSets = d.profile.restSets ?? DEFAULT_REST.sets;
+  const restExercises = d.profile.restExercises ?? DEFAULT_REST.exercises;
   const [flash, setFlash] = useState<string | null>(null);
   const [listOpen, setListOpen] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -85,14 +112,16 @@ function ActiveSession({ d, w, review }: { d: Data; w: Workout; review: boolean 
   const bw = latestBodyweight(d);
   // A finished workout opens at its first exercise; a live one at the first unfinished.
   const st = stations.find((x) => x.exercise.id === focus) ?? (review ? null : stations.find((x) => !isDone(x))) ?? stations[0] ?? null;
-  const resting = restUntil != null && restUntil > now;
+  const resting = rest != null && rest.until > now;
 
   useEffect(() => {
-    if (restUntil != null && restUntil <= now) {
-      setRestUntil(null);
-      if (navigator.vibrate) navigator.vibrate([120, 80, 120]);
+    if (rest && rest.until <= now) {
+      setRestState(null);
+      storeRest(null);
+      if (navigator.vibrate) navigator.vibrate([160, 90, 160]);
+      beep();
     }
-  }, [now, restUntil]);
+  }, [now, rest]);
 
   useEffect(() => {
     if (!flash) return;
@@ -108,7 +137,10 @@ function ActiveSession({ d, w, review }: { d: Data; w: Workout; review: boolean 
   };
 
   function finish() {
-    if (!review) finishWorkout(w.id);
+    if (!review) {
+      finishWorkout(w.id);
+      storeRest(null);
+    }
     router.push(`/workout/summary?id=${w.id}`);
   }
 
@@ -170,21 +202,22 @@ function ActiveSession({ d, w, review }: { d: Data; w: Workout; review: boolean 
   const allMine = [...st.sets, ...st.sets.flatMap((x) => st.drops.get(x.id) ?? [])];
   const editing = editId ? (allMine.find((x) => x.id === editId) ?? null) : null;
   const done = isDone(st) && moreFor !== st.exercise.id && !openSet && !editing;
-  const rest = st.item?.restSeconds ?? DEFAULT_REST;
-
-  /** After a set ends: start the rest timer and, once this exercise is done, move on. */
+  /**
+   * After a set ends: rest, then the next set; or, once this exercise is done,
+   * the longer rest and the next exercise.
+   */
   const setEnded = (countAfter: number) => {
     setOpenSetId(null);
     // Fixing a finished workout stays put: no rest timer, no moving on.
     if (review) return setMoreFor(null);
-    setRestUntil(Date.now() + rest * 1000);
-    if (countAfter < targetOf(st)) return;
+    if (countAfter < targetOf(st)) return startRest(st.item?.restSeconds ?? restSets, `Next: set ${countAfter + 1} of ${st.exercise.name}`);
     setMoreFor(null);
     const after = [...stations.slice(idx + 1), ...stations.slice(0, idx)].find((x) => !isDone(x));
     if (after) {
+      startRest(restExercises, `Next: ${after.exercise.name}`);
       setFlash(`${st.exercise.name} done · ${countAfter} ${countAfter === 1 ? "set" : "sets"}`);
       goTo(after.exercise.id);
-    }
+    } else setRest(null);
   };
 
   // What the loader starts at for each mode.
@@ -242,19 +275,15 @@ function ActiveSession({ d, w, review }: { d: Data; w: Workout; review: boolean 
         ? -1
         : st.sets.length;
 
-  const restBar = resting ? (
-    <div className="flex h-9 items-center justify-between rounded-xl bg-card pl-3.5 pr-1">
-      <span className="tnum text-[14px] font-bold text-warn">Rest {clock(restUntil! - now)}</span>
-      <span className="flex">
-        <button onClick={() => setRestUntil((t) => (t ?? Date.now()) + 15_000)} className="h-9 rounded-lg px-2.5 text-[13px] font-bold">
-          +15s
-        </button>
-        <button onClick={() => setRestUntil(null)} className="h-9 rounded-lg px-2.5 text-[13px] font-bold text-mute">
-          Skip
-        </button>
-      </span>
-    </div>
-  ) : null;
+  const restBar =
+    resting && rest ? (
+      <RestBar
+        rest={rest}
+        now={now}
+        onShift={(s) => setRest({ ...rest, until: Math.max(Date.now() + 1000, rest.until + s * 1000), total: Math.max(1, rest.total + s) })}
+        onSkip={() => setRest(null)}
+      />
+    ) : null;
   const flashBar = flash ? (
     <div className="pointer-events-none fixed inset-x-0 top-2 z-40 flex justify-center px-4" style={{ marginTop: "env(safe-area-inset-top)" }} role="status">
       <div className="anim-pop flex items-center gap-2 rounded-full bg-[#2A2A16] px-4 py-2 text-[13px] font-bold text-volt shadow-lg">
@@ -338,7 +367,7 @@ function ActiveSession({ d, w, review }: { d: Data; w: Workout; review: boolean 
           bodyweight={bw}
           mode={mode}
           {...init}
-          resting={resting ? clock(restUntil! - now) : null}
+          footerTop={restBar}
           onLog={(v: SetValues) => {
             if (editing) {
               const p = dropParent(editing);
@@ -378,7 +407,7 @@ function ActiveSession({ d, w, review }: { d: Data; w: Workout; review: boolean 
               });
               setFocus(st.exercise.id);
               setOpenSetId(s.id);
-              setRestUntil(null);
+              setRest(null);
             }
           }}
           onEnd={() => setEnded(st.sets.length)}
@@ -397,6 +426,33 @@ function ActiveSession({ d, w, review }: { d: Data; w: Workout; review: boolean 
 
       {flashBar}
       {sheets}
+    </div>
+  );
+}
+
+/** The rest countdown: a bar that drains, the time left, and nudges. */
+function RestBar({ rest, now, onShift, onSkip }: { rest: Rest; now: number; onShift: (seconds: number) => void; onSkip: () => void }) {
+  const left = Math.max(0, rest.until - now);
+  const frac = Math.min(1, left / (rest.total * 1000));
+  return (
+    <div className="relative overflow-hidden rounded-xl bg-card" role="timer" aria-label={`Rest, ${Math.ceil(left / 1000)} seconds left`}>
+      <div className="absolute inset-y-0 left-0 bg-[#3B2C12]" style={{ width: `${frac * 100}%`, transition: "width 1s linear" }} />
+      <div className="relative flex h-[52px] items-center gap-1 pl-3.5 pr-1">
+        <span className="flex min-w-0 flex-1 flex-col leading-tight">
+          <span className="eyebrow text-warn">Rest</span>
+          <span className="truncate text-[12px] text-mute">{rest.label}</span>
+        </span>
+        <span className="tnum mr-1 text-[28px] font-extrabold text-warn [font-stretch:75%]">{clock(left + 999)}</span>
+        <button onClick={() => onShift(-15)} aria-label="15 seconds less" className="h-10 rounded-lg px-2 text-[13px] font-bold">
+          −15
+        </button>
+        <button onClick={() => onShift(15)} aria-label="15 seconds more" className="h-10 rounded-lg px-2 text-[13px] font-bold">
+          +15
+        </button>
+        <button onClick={onSkip} className="h-10 rounded-lg px-2 text-[13px] font-bold text-mute">
+          Skip
+        </button>
+      </div>
     </div>
   );
 }

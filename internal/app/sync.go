@@ -161,10 +161,16 @@ func updateProfile(ctx context.Context, tx pgx.Tx, userID string, p *ProfileUpda
 	if p.Timezone != nil && len(*p.Timezone) > 64 {
 		return errors.New("timezone too long")
 	}
+	for _, v := range []*int{p.RestSets, p.RestExercises} {
+		if v != nil && (*v < 0 || *v > 1800) {
+			return errors.New("rest must be 0 to 1800 seconds")
+		}
+	}
 	_, err := tx.Exec(ctx, `
 		UPDATE profiles SET unit = coalesce($2, unit), timezone = coalesce($3, timezone),
-		       gym = coalesce($4::jsonb, gym), updated_at = now()
-		WHERE user_id = $1`, userID, p.Unit, p.Timezone, nullJSON(p.Gym))
+		       gym = coalesce($4::jsonb, gym), rest_sets = coalesce($5, rest_sets),
+		       rest_exercises = coalesce($6, rest_exercises), updated_at = now()
+		WHERE user_id = $1`, userID, p.Unit, p.Timezone, nullJSON(p.Gym), p.RestSets, p.RestExercises)
 	return err
 }
 

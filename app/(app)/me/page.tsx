@@ -5,10 +5,10 @@ import { useState } from "react";
 import { Gate } from "@/components/Shell";
 import { Stepper } from "@/components/ui";
 import { authClient } from "@/lib/auth-client";
-import { localDay } from "@/lib/day";
+import { clock, localDay } from "@/lib/day";
 import { DEFAULT_GYM, fmt, plateSpec } from "@/lib/loaders";
-import { logBodyweight, outboxSize, saveGym, signOutLocal, sync, useAppState } from "@/lib/store";
-import type { Gym } from "@/lib/types";
+import { logBodyweight, outboxSize, saveGym, saveRest, signOutLocal, sync, useAppState } from "@/lib/store";
+import { DEFAULT_REST, type Gym } from "@/lib/types";
 
 export default function MePage() {
   return (
@@ -34,6 +34,8 @@ function Me() {
   const dbStep = gym.dumbbells.length > 1 ? gym.dumbbells[1] - gym.dumbbells[0] : 2.5;
   const rack = (max: number, step: number) => Array.from({ length: Math.floor(max / step) }, (_, i) => Math.round((i + 1) * step * 100) / 100);
   const pending = outboxSize(s.outbox);
+  const restSets = d.profile.restSets ?? DEFAULT_REST.sets;
+  const restExercises = d.profile.restExercises ?? DEFAULT_REST.exercises;
 
   return (
     <div className="flex flex-1 flex-col gap-4 px-[18px] pb-4 pt-6">
@@ -63,6 +65,31 @@ function Me() {
           <button className="h-11 rounded-xl bg-volt px-4 font-extrabold text-bg">Save</button>
         </form>
         <span className="text-xs text-mute">{msg ?? (latest ? `Last weigh-in ${fmt(latest.weight)} kg on ${latest.day}` : "Used for bodyweight exercises like dips and pull-ups.")}</span>
+      </section>
+
+      <section className="flex flex-col gap-3 rounded-2xl bg-card p-4">
+        <span className="eyebrow text-mute">Rest timer</span>
+        <Row label="Between sets">
+          <Stepper
+            className="max-w-[196px]"
+            label={clock(restSets * 1000)}
+            downLabel="Shorter rest between sets"
+            upLabel="Longer rest between sets"
+            onDown={() => saveRest({ restSets: Math.max(0, restSets - 15) })}
+            onUp={() => saveRest({ restSets: Math.min(600, restSets + 15) })}
+          />
+        </Row>
+        <Row label="Between exercises">
+          <Stepper
+            className="max-w-[196px]"
+            label={clock(restExercises * 1000)}
+            downLabel="Shorter rest between exercises"
+            upLabel="Longer rest between exercises"
+            onDown={() => saveRest({ restExercises: Math.max(0, restExercises - 15) })}
+            onUp={() => saveRest({ restExercises: Math.min(900, restExercises + 15) })}
+          />
+        </Row>
+        <span className="text-xs text-mute">The timer starts when you log a set. An exercise in your plan can set its own rest between sets. Set 0:00 to turn a timer off.</span>
       </section>
 
       <section className="flex flex-col gap-3 rounded-2xl bg-card p-4">

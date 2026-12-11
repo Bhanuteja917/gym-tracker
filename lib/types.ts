@@ -14,7 +14,10 @@ export type Gym = {
   cableCount: number;
 };
 
-export type Profile = { unit: "kg" | "lb"; weekStarts: number; timezone: string; gym: Gym };
+/** restSets / restExercises: rest timer defaults in seconds (may be missing from an old cache). */
+export type Profile = { unit: "kg" | "lb"; weekStarts: number; timezone: string; gym: Gym; restSets?: number; restExercises?: number };
+
+export const DEFAULT_REST = { sets: 60, exercises: 120 };
 
 export type LoaderConfig = {
   barKg?: number;
@@ -115,7 +118,7 @@ export type OwnExercise = {
 };
 
 export type SyncRequest = {
-  profile?: { gym?: Gym; unit?: string; timezone?: string };
+  profile?: { gym?: Gym; unit?: string; timezone?: string; restSets?: number; restExercises?: number };
   exercises?: OwnExercise[];
   prefs?: ExercisePref[];
   plan?: Plan;

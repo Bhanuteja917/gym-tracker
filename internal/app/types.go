@@ -13,6 +13,9 @@ type Profile struct {
 	WeekStarts int             `json:"weekStarts"`
 	Timezone   string          `json:"timezone"`
 	Gym        json.RawMessage `json:"gym"`
+	// Rest timer defaults in seconds.
+	RestSets      int `json:"restSets"`
+	RestExercises int `json:"restExercises"`
 }
 
 type Exercise struct {
@@ -120,9 +123,11 @@ type OwnExercise struct {
 }
 
 type ProfileUpdate struct {
-	Unit     *string         `json:"unit"`
-	Timezone *string         `json:"timezone"`
-	Gym      json.RawMessage `json:"gym"`
+	Unit          *string         `json:"unit"`
+	Timezone      *string         `json:"timezone"`
+	Gym           json.RawMessage `json:"gym"`
+	RestSets      *int            `json:"restSets"`
+	RestExercises *int            `json:"restExercises"`
 }
 
 // SyncRequest is one batch from the client's outbox. Everything in it is

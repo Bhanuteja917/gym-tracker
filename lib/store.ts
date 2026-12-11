@@ -24,7 +24,7 @@ import type {
 } from "./types";
 
 type Outbox = {
-  profile: { gym?: Gym } | null;
+  profile: { gym?: Gym; restSets?: number; restExercises?: number } | null;
   plan: Plan | null;
   exercises: Record<string, OwnExercise>;
   prefs: Record<string, ExercisePref>;
@@ -418,7 +418,12 @@ export function logBodyweight(day: string, weight: number) {
 }
 
 export function saveGym(gym: Gym) {
-  mutate((d) => ({ data: { profile: { ...d.profile, gym } }, outbox: { profile: { gym } } }));
+  mutate((d, o) => ({ data: { profile: { ...d.profile, gym } }, outbox: { profile: { ...(o.profile ?? {}), gym } } }));
+}
+
+/** Rest timer defaults in seconds. */
+export function saveRest(rest: { restSets?: number; restExercises?: number }) {
+  mutate((d, o) => ({ data: { profile: { ...d.profile, ...rest } }, outbox: { profile: { ...(o.profile ?? {}), ...rest } } }));
 }
 
 export function setSwap(planDayId: string | null) {

@@ -5,10 +5,10 @@ import { ExercisePicker } from "@/components/ExercisePicker";
 import { Glyph, Icon, ICON } from "@/components/Glyph";
 import { Gate } from "@/components/Shell";
 import { CloseButton, Sheet, Stepper } from "@/components/ui";
-import { localDay, parseDay, uuid, WEEKDAY_SHORT, WEEKDAYS, weekOrder } from "@/lib/day";
+import { clock, localDay, parseDay, uuid, WEEKDAY_SHORT, WEEKDAYS, weekOrder } from "@/lib/day";
 import { exerciseMap } from "@/lib/derive";
 import { savePlan, useAppState } from "@/lib/store";
-import type { Data, Plan, PlanDay, PlanItem } from "@/lib/types";
+import { DEFAULT_REST, type Data, type Plan, type PlanDay, type PlanItem } from "@/lib/types";
 
 export default function PlanPage() {
   return (
@@ -226,7 +226,9 @@ function ItemRow({
   const reps = it.repMin && it.repMax && it.repMin !== it.repMax ? `${it.repMin}–${it.repMax}` : String(it.repMax ?? it.repMin ?? 8);
   const lo = it.repMin ?? it.repMax ?? 8;
   const hi = it.repMax ?? lo;
-  const rest = it.restSeconds ?? 90;
+  // Rest between this exercise's sets; unset follows the default in Me › Rest timer.
+  const def = d.profile.restSets ?? DEFAULT_REST.sets;
+  const rest = it.restSeconds ?? def;
   return (
     <li className={`border-b border-edge ${open ? "rounded-2xl border-b-0 bg-card" : ""}`}>
       <button onClick={onToggle} className="flex w-full items-center gap-3 px-1 py-3 text-left" aria-expanded={open}>
@@ -242,7 +244,13 @@ function ItemRow({
         <div className="flex flex-col gap-2 px-3 pb-3">
           <div className="grid grid-cols-2 gap-2">
             <Stepper label={`${it.targetSets} sets`} onDown={() => onChange({ ...it, targetSets: Math.max(1, it.targetSets - 1) })} onUp={() => onChange({ ...it, targetSets: Math.min(20, it.targetSets + 1) })} />
-            <Stepper label={`Rest ${rest}s`} onDown={() => onChange({ ...it, restSeconds: Math.max(15, rest - 15) })} onUp={() => onChange({ ...it, restSeconds: Math.min(600, rest + 15) })} />
+            <Stepper
+              label={`Rest ${clock(rest * 1000)}${it.restSeconds == null ? "*" : ""}`}
+              downLabel="Shorter rest"
+              upLabel="Longer rest"
+              onDown={() => onChange({ ...it, restSeconds: Math.max(0, rest - 15) === def ? null : Math.max(0, rest - 15) })}
+              onUp={() => onChange({ ...it, restSeconds: Math.min(600, rest + 15) === def ? null : Math.min(600, rest + 15) })}
+            />
             <Stepper label={`From ${lo}`} downLabel="Fewer reps" upLabel="More reps" onDown={() => onChange({ ...it, repMin: Math.max(1, lo - 1), repMax: hi })} onUp={() => onChange({ ...it, repMin: Math.min(hi, lo + 1), repMax: hi })} />
             <Stepper label={`to ${hi} reps`} downLabel="Fewer reps" upLabel="More reps" onDown={() => onChange({ ...it, repMin: Math.min(lo, Math.max(1, hi - 1)), repMax: Math.max(1, hi - 1) })} onUp={() => onChange({ ...it, repMin: lo, repMax: Math.min(50, hi + 1) })} />
           </div>

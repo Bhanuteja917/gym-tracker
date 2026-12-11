@@ -19,8 +19,8 @@ func Bootstrap(ctx context.Context, pool *pgxpool.Pool, u User) (*BootstrapData,
 	}
 	out := &BootstrapData{User: u, ServerTime: time.Now().UTC()}
 
-	err := pool.QueryRow(ctx, `SELECT unit, week_starts, timezone, gym FROM profiles WHERE user_id = $1`, u.ID).
-		Scan(&out.Profile.Unit, &out.Profile.WeekStarts, &out.Profile.Timezone, &out.Profile.Gym)
+	err := pool.QueryRow(ctx, `SELECT unit, week_starts, timezone, gym, rest_sets, rest_exercises FROM profiles WHERE user_id = $1`, u.ID).
+		Scan(&out.Profile.Unit, &out.Profile.WeekStarts, &out.Profile.Timezone, &out.Profile.Gym, &out.Profile.RestSets, &out.Profile.RestExercises)
 	if err != nil {
 		return nil, err
 	}

@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { describe, detailOf, fmt, initialState, resolve, weightOf, type LoadState } from "@/lib/loaders";
+import { primeAudio } from "@/lib/sound";
 import type { Exercise, Gym } from "@/lib/types";
 import { LoaderControls, LoaderDiagram } from "./loaders/Loaders";
 import { Strip } from "./ui";
@@ -36,7 +37,7 @@ export function SetPanel({
   detail,
   reps,
   mode,
-  resting,
+  footerTop,
   onLog,
   onDrop,
   onEnd,
@@ -50,8 +51,8 @@ export function SetPanel({
   detail: Record<string, unknown> | null;
   reps: number;
   mode: PanelMode;
-  /** Rest countdown, shown under the main button's label until the next set. */
-  resting?: string | null;
+  /** Shown at the top of the pinned footer, e.g. the rest timer. */
+  footerTop?: React.ReactNode;
   onLog: (v: SetValues) => void;
   onDrop?: (v: SetValues) => void;
   onEnd?: () => void;
@@ -67,6 +68,7 @@ export function SetPanel({
   const act = (what: "log" | "drop", fn?: (v: SetValues) => void) => {
     if (busy || !fn) return;
     setBusy(what);
+    primeAudio();
     if (navigator.vibrate) navigator.vibrate(30);
     const v = { weight: weightOf(r, s), reps: rep, detail: detailOf(r, s) };
     setTimeout(() => fn(v), 450);
@@ -102,6 +104,7 @@ export function SetPanel({
         className="sticky bottom-0 z-20 -mx-[18px] mt-auto flex flex-col gap-2 border-t border-edge bg-bg/95 px-[18px] pt-2.5 backdrop-blur"
         style={{ paddingBottom: "max(env(safe-area-inset-bottom), 12px)" }}
       >
+        {footerTop}
         <div className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-2">
             <span className="eyebrow truncate text-mute">
@@ -154,7 +157,6 @@ export function SetPanel({
               className={`flex h-[58px] flex-1 flex-col items-center justify-center rounded-2xl px-2 leading-tight text-bg ${busy === "log" ? "bg-good" : "bg-volt"}`}
             >
               <span className="text-base font-extrabold">{busy === "log" ? "Logged, nice work" : primary}</span>
-              {resting && !busy && <span className="tnum text-[12px] font-bold opacity-70">Resting {resting}</span>}
             </button>
           </div>
         )}
