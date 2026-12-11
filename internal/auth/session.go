@@ -73,7 +73,7 @@ func CurrentUser(ctx context.Context, r *http.Request) (*User, error) {
 	if token == "" {
 		return nil, ErrNoSession
 	}
-	pool, err := db.Pool(ctx)
+	pool, err := db.Pool()
 	if err != nil {
 		return nil, err
 	}

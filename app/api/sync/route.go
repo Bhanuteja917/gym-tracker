@@ -9,12 +9,16 @@ import (
 	"github.com/bhanuteja917/setstack/internal/auth"
 	"github.com/bhanuteja917/setstack/internal/db"
 	"github.com/bhanuteja917/setstack/internal/httpx"
+	"github.com/bhanuteja917/setstack/internal/runtimeguard"
 )
 
 // POST /api/sync applies one batch of changes from the client's offline
 // outbox. Replaying a batch is safe; items that fail come back in "rejected".
 func POST(w http.ResponseWriter, r *http.Request) {
-	u, ok := auth.Require(w, r)
+	defer runtimeguard.Track("sync")()
+	ctx, cancel := db.WithTimeout(r.Context())
+	defer cancel()
+	u, ok := auth.Require(w, r.WithContext(ctx))
 	if !ok {
 		return
 	}
@@ -22,12 +26,12 @@ func POST(w http.ResponseWriter, r *http.Request) {
 	if !httpx.Decode(w, r, &req, 4<<20) {
 		return
 	}
-	pool, err := db.Pool(r.Context())
+	pool, err := db.Pool()
 	if err != nil {
 		httpx.Error(w, http.StatusServiceUnavailable, "database unavailable")
 		return
 	}
-	res, err := app.Sync(r.Context(), pool, u.ID, &req)
+	res, err := app.Sync(ctx, pool, u.ID, &req)
 	if errors.Is(err, app.ErrBadRequest) {
 		httpx.Error(w, http.StatusBadRequest, err.Error())
 		return
