@@ -199,8 +199,14 @@ func setMemoryLimit() string {
 }
 
 // logSignals records any stop signal the platform sends, with how long the
-// process ran and what it was doing, then lets the signal act as it would
-// have without this handler.
+// process ran and what it was doing.
+//
+// On Vercel the Go server runs as PID 1 in its container, and the platform
+// stops an idle container with SIGTERM. PID 1 can't be killed by a signal it
+// doesn't handle, so Go's default handling falls back to exit(2), which Vercel
+// reports as "Application exited with code 2" even though nothing broke. So a
+// stop request is handled here: wait briefly for requests in flight, then exit
+// cleanly. SIGQUIT keeps Go's default (stack dump), since it asks for one.
 func logSignals() {
 	ch := make(chan os.Signal, 4)
 	signal.Notify(ch, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP, syscall.SIGQUIT)
@@ -217,10 +223,17 @@ func logSignals() {
 			case <-done:
 			case <-time.After(3 * time.Second):
 			}
-			signal.Reset(sig)
-			if s, ok := sig.(syscall.Signal); ok {
-				_ = syscall.Kill(os.Getpid(), s)
+			if sig == syscall.SIGQUIT {
+				signal.Reset(sig)
+				_ = syscall.Kill(os.Getpid(), syscall.SIGQUIT)
+				continue
 			}
+			deadline := time.Now().Add(10 * time.Second)
+			for inFlight.Load() > 0 && time.Now().Before(deadline) {
+				time.Sleep(50 * time.Millisecond)
+			}
+			log.Printf("setstack go: stopping cleanly, in-flight=%d", inFlight.Load())
+			os.Exit(0)
 		}
 	}()
 }
