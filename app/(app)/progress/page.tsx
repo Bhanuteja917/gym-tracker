@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Gate } from "@/components/Shell";
-import { dayLabel, localDay, weekStart } from "@/lib/day";
+import { dayLabel, localDay, shortDay, weekStart } from "@/lib/day";
 import { useRouter } from "next/navigation";
 import { BodyMap } from "@/components/BodyMap";
 import { countsAsSet, exerciseMap, setsFor, setsPerMuscle, workoutVolume } from "@/lib/derive";
@@ -77,7 +77,7 @@ function Progress() {
           <>
             <span className="tnum text-2xl font-extrabold">{fmt(bw[bw.length - 1].weight)} kg</span>
             <span className="text-xs text-mute">
-              {bw.length > 1 ? `${bw[bw.length - 1].weight >= bw[0].weight ? "+" : "−"}${fmt(Math.abs(Math.round((bw[bw.length - 1].weight - bw[0].weight) * 10) / 10))} kg since ${bw[0].day}` : `on ${bw[0].day}`}
+              {bw.length > 1 ? `${bw[bw.length - 1].weight >= bw[0].weight ? "+" : "−"}${fmt(Math.abs(Math.round((bw[bw.length - 1].weight - bw[0].weight) * 10) / 10))} kg since ${shortDay(bw[0].day)}` : `on ${shortDay(bw[0].day)}`}
             </span>
           </>
         )}

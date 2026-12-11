@@ -44,6 +44,11 @@ export function dayLabel(day: string): string {
   return parseDay(day).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" }).replace(",", "");
 }
 
+/** "18 Nov" */
+export function shortDay(day: string): string {
+  return parseDay(day).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
+
 export function clock(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));
   const h = Math.floor(s / 3600);
