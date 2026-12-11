@@ -10,12 +10,15 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	// Every route imports this package, so this sets up crash logging once
-	// per process.
-	_ "github.com/bhanuteja917/setstack/internal/runtimeguard"
+	"github.com/bhanuteja917/setstack/internal/runtimeguard"
 )
+
+// Every route imports this package, so this sets up crash evidence once per
+// process, recorded in the go_crash_log table.
+func init() { runtimeguard.Start(recordEvent) }
 
 // RequestTimeout bounds the database work of one request, so a stuck query
 // or a slow Neon wake-up can't hold a request open indefinitely.
@@ -60,4 +63,40 @@ func Pool() (*pgxpool.Pool, error) {
 // WithTimeout returns ctx bounded by RequestTimeout.
 func WithTimeout(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(ctx, RequestTimeout)
+}
+
+const crashTable = `CREATE TABLE IF NOT EXISTS go_crash_log (
+	id         bigserial PRIMARY KEY,
+	at         timestamptz NOT NULL DEFAULT now(),
+	kind       text NOT NULL,
+	deployment text,
+	pid        int,
+	uptime_s   int,
+	detail     text
+)`
+
+// recordEvent writes one runtimeguard event to go_crash_log on its own short
+// connection, so it works even when the shared pool is the thing that broke.
+func recordEvent(e runtimeguard.Event) error {
+	url := os.Getenv("DATABASE_URL")
+	if url == "" {
+		return errors.New("DATABASE_URL is not set")
+	}
+	if len(e.Detail) > 256<<10 {
+		e.Detail = e.Detail[:256<<10] + "\n[cut]"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	conn, err := pgx.Connect(ctx, url)
+	if err != nil {
+		return err
+	}
+	defer conn.Close(context.Background())
+	if _, err := conn.Exec(ctx, crashTable); err != nil {
+		return err
+	}
+	_, err = conn.Exec(ctx,
+		`INSERT INTO go_crash_log (kind, deployment, pid, uptime_s, detail) VALUES ($1, $2, $3, $4, $5)`,
+		e.Kind, e.Deployment, e.PID, int(e.Uptime.Seconds()), e.Detail)
+	return err
 }
